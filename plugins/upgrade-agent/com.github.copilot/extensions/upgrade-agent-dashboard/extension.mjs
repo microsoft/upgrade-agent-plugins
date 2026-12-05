@@ -1,13 +1,13 @@
 // extension.ts
 import { existsSync as existsSync2 } from "node:fs";
 import { appendFile, mkdir } from "node:fs/promises";
-import path8 from "node:path";
+import path9 from "node:path";
 import { CanvasError, createCanvas, joinSession } from "@github/copilot-sdk/extension";
 
 // lib/snapshot.ts
-import { promises as fs } from "node:fs";
+import { promises as fs2 } from "node:fs";
 import { existsSync, statSync as statSync2 } from "node:fs";
-import path2 from "node:path";
+import path3 from "node:path";
 
 // lib/repo.ts
 import { statSync, readFileSync, readdirSync } from "node:fs";
@@ -525,8 +525,8 @@ function readProjectReferences(xml) {
   let m;
   PROJECT_REF_RE.lastIndex = 0;
   while ((m = PROJECT_REF_RE.exec(stripped)) !== null) {
-    const path9 = m[1].trim();
-    if (path9) out.push(path9);
+    const path10 = m[1].trim();
+    if (path10) out.push(path10);
   }
   return out;
 }
@@ -638,16 +638,592 @@ function aggregateFeatures(projects) {
   return [...map.values()].sort((a, b) => b.totalIncidents - a.totalIncidents);
 }
 
-// lib/snapshot.ts
-var SCENARIOS_REL = path2.join(".github", "upgrades", "scenarios");
+// lib/git-repo-summary.ts
+import { createHash } from "node:crypto";
+import childProcess from "node:child_process";
+import { promises as fs } from "node:fs";
+import os from "node:os";
+import path2 from "node:path";
+var SHA_PATTERN = /^[0-9a-f]{7,64}$/i;
+var MAX_COMMIT_ROWS = 1e3;
+var FILE_TOKEN_BATCH_SIZE = 32;
+var commitHistoryCache = /* @__PURE__ */ new Map();
+var mergedBaseCache = /* @__PURE__ */ new Map();
+function runGit(repoRoot, args, { maxBuffer = 8 * 1024 * 1024, indexFile, hooksPath, env } = {}) {
+  return new Promise((resolve, reject) => {
+    const gitArgs = ["-c", "core.fsmonitor=false"];
+    if (hooksPath) {
+      gitArgs.push("-c", `core.hooksPath=${hooksPath}`);
+    }
+    childProcess.execFile("git", [...gitArgs, ...args], {
+      cwd: repoRoot,
+      encoding: "utf8",
+      env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", ...indexFile ? { GIT_INDEX_FILE: indexFile } : {}, ...env },
+      maxBuffer
+    }, (error, stdout, stderr) => {
+      if (error) {
+        reject(new Error(stderr.trim() || error.message));
+        return;
+      }
+      resolve(stdout);
+    });
+  });
+}
+async function allGit(promises) {
+  const results = await Promise.allSettled(promises);
+  const failure = results.find((result) => result.status === "rejected");
+  if (failure) {
+    throw failure.reason;
+  }
+  return results.map((result) => result.value);
+}
 function isRecord4(value) {
+  return typeof value === "object" && value !== null;
+}
+function stringValue(value) {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+function readInput(scenario, instructions) {
+  const properties = isRecord4(scenario) && isRecord4(scenario.properties) ? scenario.properties : {};
+  const markdown = isRecord4(instructions) ? stringValue(instructions.content) : null;
+  const field = (name) => {
+    const match = markdown?.match(new RegExp(`^\\s*[-*]?\\s*\\*\\*${name}\\*\\*:\\s*(.*?)\\s*$`, "im"));
+    return match?.[1]?.trim() || null;
+  };
+  const refField = (name) => field(name)?.match(/^[`'"]?([^\s`'"]+)/)?.[1] ?? null;
+  return {
+    startCommit: stringValue(properties.startCommit),
+    instructions: markdown,
+    sourceCommit: refField("Source Commit"),
+    sourceType: field("Source Type"),
+    sourceBranch: refField("Source Branch"),
+    workingBranch: refField("Working Branch"),
+    lastSyncCommit: refField("Last Sync Commit")
+  };
+}
+async function resolveCommit(repoRoot, candidate) {
+  if (!candidate || !SHA_PATTERN.test(candidate)) {
+    return null;
+  }
+  try {
+    return (await runGit(repoRoot, ["rev-parse", "--verify", `${candidate}^{commit}`])).trim() || null;
+  } catch {
+    return null;
+  }
+}
+async function isAncestor(repoRoot, ancestor, descendant) {
+  try {
+    await runGit(repoRoot, ["merge-base", "--is-ancestor", ancestor, descendant]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+async function reflogStartCommit(repoRoot, branch) {
+  if (!branch) {
+    return null;
+  }
+  try {
+    const entries = await runGit(repoRoot, ["reflog", "show", `--format=%H%x09%gs`, `refs/heads/${branch}`]);
+    for (const entry of entries.split(/\r?\n/)) {
+      const [hash, subject] = entry.split("	", 2);
+      if (subject?.startsWith("branch: Created from ")) {
+        return resolveCommit(repoRoot, hash);
+      }
+    }
+  } catch {
+  }
+  return null;
+}
+var REBASE_FINISH_PATTERN = /^(?:rebase(?: -i| -m)?|pull(?: .*)?) \(finish\): \S+ onto ([0-9a-f]{7,64})$/i;
+async function reflogRebaseTargets(repoRoot, branches) {
+  const targets = /* @__PURE__ */ new Set();
+  for (const branch of new Set(branches.filter((value) => !!value))) {
+    try {
+      const subjects = await runGit(repoRoot, ["reflog", "show", "--format=%gs", `refs/heads/${branch}`]);
+      for (const subject of subjects.split(/\r?\n/)) {
+        const match = REBASE_FINISH_PATTERN.exec(subject.trim());
+        if (match) {
+          targets.add(match[1]);
+        }
+      }
+    } catch {
+    }
+  }
+  return [...targets];
+}
+async function sourceRefs(repoRoot, branch) {
+  if (!branch) {
+    return [];
+  }
+  try {
+    await runGit(repoRoot, ["check-ref-format", "--branch", branch]);
+  } catch {
+    return [];
+  }
+  const refs = /* @__PURE__ */ new Set();
+  for (const ref of [`refs/heads/${branch}`, `refs/remotes/origin/${branch}`]) {
+    try {
+      await runGit(repoRoot, ["rev-parse", "--verify", `${ref}^{commit}`]);
+      refs.add(ref);
+    } catch {
+    }
+  }
+  try {
+    const upstream = (await runGit(repoRoot, ["rev-parse", "--symbolic-full-name", "--verify", `${branch}@{upstream}`])).trim();
+    if (upstream) {
+      refs.add(upstream);
+    }
+  } catch {
+  }
+  return [...refs];
+}
+async function sourceMergeParents(repoRoot, startCommit, head, refs) {
+  if (!startCommit || refs.length === 0) {
+    return [];
+  }
+  const merges = await runGit(repoRoot, ["rev-list", "--merges", "--parents", `${startCommit}..${head}`]);
+  const candidates = /* @__PURE__ */ new Map();
+  for (const line of merges.split(/\r?\n/)) {
+    const [mergeCommit, firstParent, ...otherParents] = line.trim().split(/\s+/);
+    if (!mergeCommit || !firstParent) {
+      continue;
+    }
+    let mergeIsOnSource = false;
+    for (const ref of refs) {
+      if (await isAncestor(repoRoot, mergeCommit, ref)) {
+        candidates.set(mergeCommit, true);
+        mergeIsOnSource = true;
+        break;
+      }
+    }
+    if (mergeIsOnSource) {
+      continue;
+    }
+    for (const parent of otherParents) {
+      for (const ref of refs) {
+        if (await isAncestor(repoRoot, parent, ref)) {
+          if (!candidates.has(parent)) {
+            candidates.set(parent, false);
+          }
+          break;
+        }
+      }
+    }
+  }
+  return [...candidates].map(([commit, estimated]) => ({ commit, estimated }));
+}
+async function closestToHead(repoRoot, candidates, preferred = null) {
+  const newest = [];
+  for (const candidate of candidates) {
+    let superseded = false;
+    for (const other of candidates) {
+      if (other.commit !== candidate.commit && await isAncestor(repoRoot, candidate.commit, other.commit)) {
+        superseded = true;
+        break;
+      }
+    }
+    if (!superseded) {
+      newest.push(candidate);
+    }
+  }
+  if (newest.length <= 1) {
+    return newest[0] ?? null;
+  }
+  const merged = await mergeCandidates(repoRoot, newest.map((candidate) => candidate.commit));
+  if (merged) {
+    return { commit: merged, estimated: newest.some((candidate) => candidate.estimated) };
+  }
+  let fallback = newest[0];
+  if (preferred) {
+    for (const candidate of newest) {
+      if (await isAncestor(repoRoot, preferred, candidate.commit)) {
+        fallback = candidate;
+        break;
+      }
+    }
+  }
+  return { commit: fallback.commit, estimated: true };
+}
+var SYNTHETIC_BASE_ENV = {
+  GIT_AUTHOR_NAME: "Upgrade totals",
+  GIT_AUTHOR_EMAIL: "upgrade-totals@localhost",
+  GIT_AUTHOR_DATE: "1970-01-01T00:00:00Z",
+  GIT_COMMITTER_NAME: "Upgrade totals",
+  GIT_COMMITTER_EMAIL: "upgrade-totals@localhost",
+  GIT_COMMITTER_DATE: "1970-01-01T00:00:00Z"
+};
+async function mergeCandidates(repoRoot, commits) {
+  const sorted = [...commits].sort();
+  const cacheKey = `${repoRoot}\0${sorted.join("\0")}`;
+  const cached = mergedBaseCache.get(cacheKey);
+  if (cached && await resolveCommit(repoRoot, cached)) {
+    return cached;
+  }
+  try {
+    let merged = sorted[0];
+    for (const next of sorted.slice(1)) {
+      const tree = (await runGit(repoRoot, ["merge-tree", "--write-tree", "--no-messages", merged, next])).split(/\r?\n/, 1)[0].trim();
+      merged = (await runGit(repoRoot, ["commit-tree", "--no-gpg-sign", tree, "-p", merged, "-p", next, "-m", "Upgrade totals baseline"], { env: SYNTHETIC_BASE_ENV })).trim();
+    }
+    mergedBaseCache.set(cacheKey, merged);
+    return merged;
+  } catch {
+    return null;
+  }
+}
+async function resolveBase(repoRoot, head, currentBranch, input) {
+  const recordedCandidates = [input.lastSyncCommit, input.startCommit];
+  if (input.sourceType?.toLowerCase() === "detached head") {
+    recordedCandidates.push(input.sourceCommit);
+  }
+  const candidates = [];
+  let startCommit = null;
+  let startBoundaryLost = false;
+  for (const candidate of recordedCandidates) {
+    const commit = await resolveCommit(repoRoot, candidate);
+    if (candidate === input.startCommit) {
+      startCommit = commit;
+      startBoundaryLost = Boolean(input.startCommit && (!commit || !await isAncestor(repoRoot, commit, head)));
+    }
+    if (commit && !candidates.some((other) => other.commit === commit) && await isAncestor(repoRoot, commit, head)) {
+      candidates.push({ commit, estimated: false });
+    }
+  }
+  const sourceIsWorkingBranch = !input.sourceBranch || input.sourceBranch === input.workingBranch || input.sourceBranch === currentBranch;
+  const refs = await sourceRefs(repoRoot, input.sourceBranch);
+  if (!sourceIsWorkingBranch) {
+    for (const candidate of await sourceMergeParents(repoRoot, startCommit, head, refs)) {
+      if (!candidates.some((other) => other.commit === candidate.commit)) {
+        candidates.push(candidate);
+      }
+    }
+  }
+  if (candidates.length === 0 || !sourceIsWorkingBranch && refs.length > 0) {
+    let estimatedOnto = null;
+    for (const target of await reflogRebaseTargets(repoRoot, [currentBranch, input.workingBranch])) {
+      const onto = await resolveCommit(repoRoot, target);
+      if (!onto || !await isAncestor(repoRoot, onto, head)) {
+        continue;
+      }
+      let onSourceBranch = false;
+      for (const ref of sourceIsWorkingBranch ? [] : refs) {
+        if (await isAncestor(repoRoot, onto, ref)) {
+          onSourceBranch = true;
+          break;
+        }
+      }
+      if (onSourceBranch) {
+        if (!candidates.some((other) => other.commit === onto)) {
+          candidates.push({ commit: onto, estimated: startBoundaryLost });
+        }
+        break;
+      }
+      if (candidates.length === 0 && !estimatedOnto) {
+        estimatedOnto = onto;
+      }
+      if (sourceIsWorkingBranch || refs.length === 0) {
+        break;
+      }
+    }
+    if (candidates.length === 0 && estimatedOnto) {
+      candidates.push({ commit: estimatedOnto, estimated: true });
+    }
+  }
+  const chosen = await closestToHead(repoRoot, candidates, startCommit);
+  if (chosen) {
+    return chosen;
+  }
+  const reflogCommit = await reflogStartCommit(repoRoot, input.workingBranch);
+  if (reflogCommit && await isAncestor(repoRoot, reflogCommit, head)) {
+    return { commit: reflogCommit, estimated: true };
+  }
+  if (sourceIsWorkingBranch) {
+    return null;
+  }
+  const mergeBases = [];
+  for (const ref of refs) {
+    try {
+      const mergeBase = (await runGit(repoRoot, ["merge-base", head, ref])).trim();
+      if (mergeBase && !mergeBases.some((other) => other.commit === mergeBase)) {
+        mergeBases.push({ commit: mergeBase, estimated: true });
+      }
+    } catch {
+    }
+  }
+  return closestToHead(repoRoot, mergeBases);
+}
+function parseNumstat(output) {
+  const fields = output.split("\0");
+  const result = { files: 0, insertions: 0, deletions: 0, paths: [], rows: [] };
+  for (let index = 0; index < fields.length; index++) {
+    const record = fields[index];
+    if (!record) {
+      continue;
+    }
+    const firstTab = record.indexOf("	");
+    const secondTab = firstTab < 0 ? -1 : record.indexOf("	", firstTab + 1);
+    if (firstTab < 0 || secondTab < 0) {
+      continue;
+    }
+    const added = record.slice(0, firstTab);
+    const removed = record.slice(firstTab + 1, secondTab);
+    let filePath = record.slice(secondTab + 1);
+    if (!filePath) {
+      const oldPath = fields[index + 1];
+      const newPath = fields[index + 2];
+      filePath = newPath || oldPath || "";
+      index += 2;
+    }
+    result.files++;
+    result.paths.push(filePath);
+    const linesAdded = added === "-" ? 0 : Number.parseInt(added, 10) || 0;
+    const linesRemoved = removed === "-" ? 0 : Number.parseInt(removed, 10) || 0;
+    result.insertions += linesAdded;
+    result.deletions += linesRemoved;
+    result.rows.push({ filePath, linesAdded, linesRemoved, lastTimestamp: null });
+  }
+  return result;
+}
+function isWithinRoot(root, candidate) {
+  const relative = path2.relative(root, candidate);
+  return relative !== ".." && !relative.startsWith(`..${path2.sep}`) && !path2.isAbsolute(relative);
+}
+async function fileContentTokens(repoRoot, filePaths) {
+  const realRoot = await fs.realpath(repoRoot);
+  const uniquePaths = [...new Set(filePaths)].sort();
+  const tokens = [];
+  for (let index = 0; index < uniquePaths.length; index += FILE_TOKEN_BATCH_SIZE) {
+    const batch = uniquePaths.slice(index, index + FILE_TOKEN_BATCH_SIZE);
+    tokens.push(...await Promise.all(batch.map(async (filePath) => {
+      const absolutePath = path2.resolve(repoRoot, filePath);
+      const relative = path2.relative(repoRoot, absolutePath);
+      if (relative === ".." || relative.startsWith(`..${path2.sep}`) || path2.isAbsolute(relative)) {
+        return `${filePath}:outside-repository`;
+      }
+      try {
+        const metadata = await fs.lstat(absolutePath);
+        let contents;
+        if (metadata.isSymbolicLink()) {
+          const realParent = await fs.realpath(path2.dirname(absolutePath));
+          if (!isWithinRoot(realRoot, realParent)) {
+            return `${filePath}:outside-repository`;
+          }
+          contents = Buffer.from(await fs.readlink(absolutePath));
+        } else if (metadata.isFile()) {
+          const realPath = await fs.realpath(absolutePath);
+          if (!isWithinRoot(realRoot, realPath)) {
+            return `${filePath}:outside-repository`;
+          }
+          contents = await fs.readFile(realPath);
+        } else {
+          contents = Buffer.from(`${metadata.mode}:${metadata.size}:${metadata.mtimeMs}`);
+        }
+        return `${filePath}:${createHash("sha256").update(contents).digest("hex")}`;
+      } catch (error) {
+        if (isRecord4(error) && error.code === "ENOENT") {
+          return `${filePath}:missing`;
+        }
+        throw error;
+      }
+    })));
+  }
+  return tokens;
+}
+async function readWorkingTreeDiffs(repoRoot, base, untracked) {
+  const tempDir = await fs.mkdtemp(path2.join(os.tmpdir(), "ua-git-index-"));
+  try {
+    const indexFile = path2.join(tempDir, "index");
+    const hooksPath = path2.join(tempDir, "hooks");
+    await fs.mkdir(hooksPath);
+    const realIndex = path2.resolve(repoRoot, (await runGit(repoRoot, ["rev-parse", "--git-path", "index"])).trim());
+    try {
+      await fs.copyFile(realIndex, indexFile);
+    } catch (error) {
+      if (!(isRecord4(error) && error.code === "ENOENT")) {
+        throw error;
+      }
+      await runGit(repoRoot, ["read-tree", "HEAD"], { indexFile, hooksPath });
+    }
+    if (untracked.length > 0) {
+      const pathspecFile = path2.join(tempDir, "pathspec");
+      await fs.writeFile(pathspecFile, `${untracked.join("\0")}\0`);
+      const addArgs = ["--intent-to-add", `--pathspec-from-file=${pathspecFile}`, "--pathspec-file-nul"];
+      try {
+        await runGit(repoRoot, ["--literal-pathspecs", "add", "--sparse", ...addArgs], { indexFile, hooksPath, env: { LC_ALL: "C" } });
+      } catch (error) {
+        if (!(error instanceof Error && /unknown option.*sparse/i.test(error.message))) {
+          throw error;
+        }
+        await runGit(repoRoot, ["--literal-pathspecs", "add", ...addArgs], { indexFile, hooksPath });
+      }
+    }
+    const [totalDiffText, workingDiffText] = await allGit([
+      runGit(repoRoot, ["diff", "--numstat", "-z", base], { indexFile, hooksPath }),
+      // Rows list a rename as its deletion and addition, matching what the
+      // per-file diff and the commit rows show for each path.
+      runGit(repoRoot, ["diff", "--numstat", "-z", "--no-renames", "HEAD"], { indexFile, hooksPath })
+    ]);
+    return { totalDiffText, workingDiffText };
+  } finally {
+    await fs.rm(tempDir, { recursive: true, force: true });
+  }
+}
+async function readCommits(repoRoot, base, head) {
+  const cacheKey = `${base}\0${head}`;
+  const cached = commitHistoryCache.get(repoRoot);
+  if (cached?.key === cacheKey) {
+    return cached;
+  }
+  const [countText, log] = await allGit([
+    runGit(repoRoot, ["rev-list", "--count", `${base}..${head}`]),
+    runGit(repoRoot, ["log", "-n", String(MAX_COMMIT_ROWS), "--diff-merges=first-parent", "--no-renames", "--format=%H%x09%P%x09%cI%x09%s", "--numstat", `${base}..${head}`], { maxBuffer: 16 * 1024 * 1024 })
+  ]);
+  const count = Number.parseInt(countText.trim(), 10) || 0;
+  const commits = [];
+  let current = null;
+  for (const line of log.split(/\r?\n/)) {
+    const commitMatch = /^([0-9a-f]{40}|[0-9a-f]{64})\t[0-9a-f ]*\t([^\t]+)\t(.*)$/i.exec(line);
+    if (commitMatch) {
+      current = {
+        hash: commitMatch[1],
+        timestamp: commitMatch[2] || null,
+        message: commitMatch[3],
+        files: 0,
+        insertions: 0,
+        deletions: 0
+      };
+      commits.push(current);
+      continue;
+    }
+    if (!current) {
+      continue;
+    }
+    const stats = /^(-|\d+)\t(-|\d+)\t/.exec(line);
+    if (!stats) {
+      continue;
+    }
+    current.files++;
+    current.insertions += stats[1] === "-" ? 0 : Number.parseInt(stats[1], 10);
+    current.deletions += stats[2] === "-" ? 0 : Number.parseInt(stats[2], 10);
+  }
+  const result = {
+    key: cacheKey,
+    count,
+    commits: commits.slice(0, MAX_COMMIT_ROWS)
+  };
+  commitHistoryCache.set(repoRoot, result);
+  return result;
+}
+function unavailable(error, currentBranch, sourceBranch) {
+  return {
+    available: false,
+    error,
+    baseCommit: null,
+    baselineEstimated: false,
+    filesChanged: 0,
+    insertions: 0,
+    deletions: 0,
+    commits: 0,
+    recentCommits: [],
+    uncommittedFiles: [],
+    currentBranch,
+    sourceBranch
+  };
+}
+async function readGitRepositorySummary(repoRoot, scenario, instructions) {
+  const input = readInput(scenario, instructions);
+  const gitDir = resolveGitDir(repoRoot);
+  if (!gitDir.gitDir) {
+    return { summary: unavailable("Git repository not found.", input.workingBranch, input.sourceBranch), changeToken: "not-a-git-repository" };
+  }
+  try {
+    const [headOutput, branchOutput] = await allGit([
+      runGit(repoRoot, ["rev-parse", "--verify", "HEAD"]),
+      runGit(repoRoot, ["branch", "--show-current"])
+    ]);
+    const head = headOutput.trim();
+    const currentBranch = branchOutput.trim() || null;
+    if (!head) {
+      return { summary: unavailable("The Git repository has no commits yet.", currentBranch, input.sourceBranch), changeToken: "no-head" };
+    }
+    const baseResult = await resolveBase(repoRoot, head, currentBranch, input);
+    if (!baseResult) {
+      return { summary: unavailable("Could not determine the upgrade's comparison commit.", currentBranch, input.sourceBranch), changeToken: "no-base" };
+    }
+    const base = baseResult.commit;
+    const untrackedOutput = await runGit(repoRoot, ["ls-files", "--others", "--exclude-standard", "-z"]);
+    const untrackedPaths = untrackedOutput.split("\0").filter(Boolean);
+    const nestedRepositories = untrackedPaths.filter((filePath) => filePath.endsWith("/")).map((filePath) => ({ filePath, linesAdded: 0, linesRemoved: 0, lastTimestamp: null }));
+    const [{ totalDiffText, workingDiffText }, status, commits] = await allGit([
+      readWorkingTreeDiffs(repoRoot, base, untrackedPaths.filter((filePath) => !filePath.endsWith("/"))),
+      runGit(repoRoot, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]),
+      readCommits(repoRoot, base, head)
+    ]);
+    const totalDiff = parseNumstat(totalDiffText);
+    const workingDiff = parseNumstat(workingDiffText);
+    const uncommitted = [...workingDiff.rows, ...nestedRepositories];
+    const contentTokens = await fileContentTokens(repoRoot, [
+      ...totalDiff.paths,
+      ...untrackedPaths
+    ]);
+    const changeToken = createHash("sha256").update([
+      head,
+      branchOutput,
+      base,
+      status,
+      totalDiffText,
+      workingDiffText,
+      contentTokens.join("\n")
+    ].join("\0")).digest("hex");
+    const uncommittedByPath = /* @__PURE__ */ new Map();
+    for (const file of uncommitted) {
+      if (!uncommittedByPath.has(file.filePath)) {
+        uncommittedByPath.set(file.filePath, file);
+      }
+    }
+    if (baseResult.estimated && commits.count === 0 && totalDiff.files === 0 && uncommitted.length === 0) {
+      return {
+        summary: unavailable("Git history could not confirm any changes from the estimated comparison commit.", currentBranch, input.sourceBranch),
+        changeToken
+      };
+    }
+    return {
+      changeToken,
+      summary: {
+        available: true,
+        error: null,
+        baseCommit: base,
+        baselineEstimated: baseResult.estimated,
+        filesChanged: totalDiff.files + nestedRepositories.length,
+        insertions: totalDiff.insertions,
+        deletions: totalDiff.deletions,
+        commits: commits.count,
+        recentCommits: commits.commits,
+        uncommittedFiles: [...uncommittedByPath.values()].map(({ filePath, linesAdded, linesRemoved, lastTimestamp }) => ({ filePath, linesAdded, linesRemoved, lastTimestamp })).sort((a, b) => a.filePath.localeCompare(b.filePath)),
+        currentBranch,
+        sourceBranch: input.sourceBranch
+      }
+    };
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "unknown";
+    return {
+      summary: unavailable(`Git summary failed: ${reason}`, input.workingBranch, input.sourceBranch),
+      changeToken: `git-error:${reason}`
+    };
+  }
+}
+
+// lib/snapshot.ts
+var SCENARIOS_REL = path3.join(".github", "upgrades", "scenarios");
+function isRecord5(value) {
   return typeof value === "object" && value !== null;
 }
 function isUnknownArray2(value) {
   return Array.isArray(value);
 }
 function recordOrEmpty(value) {
-  return isRecord4(value) ? value : {};
+  return isRecord5(value) ? value : {};
 }
 function unvalidatedList(value) {
   return value;
@@ -670,7 +1246,7 @@ async function readActivityTail(repoRoot, maxLines = ACTIVITY_TAIL_LIMIT) {
   const entries = [];
   for (const source of sources) {
     try {
-      const raw = await fs.readFile(source, "utf8");
+      const raw = await fs2.readFile(source, "utf8");
       const lines = raw.split(/\r?\n/).filter(Boolean);
       for (const line of lines) {
         try {
@@ -690,20 +1266,20 @@ async function readActivityTail(repoRoot, maxLines = ACTIVITY_TAIL_LIMIT) {
 }
 var SCENARIO_ARTIFACT_FILES = ["scenario.json", "assessment.json", "plan.md"];
 async function readScenarios(repoRoot) {
-  const dir = path2.join(repoRoot, SCENARIOS_REL);
+  const dir = path3.join(repoRoot, SCENARIOS_REL);
   let entries;
   try {
-    entries = await fs.readdir(dir, { withFileTypes: true });
+    entries = await fs2.readdir(dir, { withFileTypes: true });
   } catch {
     return [];
   }
   const scenarios = [];
   for (const entry of entries) {
     if (!entry.isDirectory()) continue;
-    const scenarioPath = path2.join(dir, entry.name);
+    const scenarioPath = path3.join(dir, entry.name);
     let hasArtifacts = false;
     for (const file of SCENARIO_ARTIFACT_FILES) {
-      if (existsSync(path2.join(scenarioPath, file))) {
+      if (existsSync(path3.join(scenarioPath, file))) {
         hasArtifacts = true;
         break;
       }
@@ -711,12 +1287,12 @@ async function readScenarios(repoRoot) {
     if (!hasArtifacts) continue;
     let mtime = 0;
     try {
-      mtime = (await fs.stat(scenarioPath)).mtimeMs;
+      mtime = (await fs2.stat(scenarioPath)).mtimeMs;
     } catch {
     }
     let body = {};
     try {
-      body = unvalidatedRecord(JSON.parse(await fs.readFile(path2.join(scenarioPath, "scenario.json"), "utf8")));
+      body = unvalidatedRecord(JSON.parse(await fs2.readFile(path3.join(scenarioPath, "scenario.json"), "utf8")));
     } catch {
       body = { error: "could not read scenario.json" };
     }
@@ -740,31 +1316,31 @@ async function readProjects(repoRoot) {
     preReadStats.set(dir, await _statToken(dir));
     let entries;
     try {
-      entries = await fs.readdir(dir, { withFileTypes: true });
+      entries = await fs2.readdir(dir, { withFileTypes: true });
     } catch {
       return;
     }
     for (const entry of entries) {
       if (projects.length >= MAX_PROJECTS) return;
       if (SKIP_DIRS.has(entry.name)) continue;
-      const full = path2.join(dir, entry.name);
+      const full = path3.join(dir, entry.name);
       if (entry.isDirectory()) {
         await walk(full);
         continue;
       }
       if (!/\.(cs|fs)proj$/i.test(entry.name)) continue;
-      const relativePath = path2.relative(repoRoot, full);
+      const relativePath = path3.relative(repoRoot, full);
       projectFiles.add(full);
       preReadStats.set(full, await _statToken(full));
       let xml = "";
       try {
-        xml = await fs.readFile(full, "utf8");
+        xml = await fs2.readFile(full, "utf8");
       } catch {
       }
       projects.push({
-        name: path2.basename(entry.name, path2.extname(entry.name)),
+        name: path3.basename(entry.name, path3.extname(entry.name)),
         projectPath: relativePath,
-        directoryPath: path2.dirname(relativePath),
+        directoryPath: path3.dirname(relativePath),
         targetFrameworks: readTargetFrameworks(xml),
         kind: readProjectKind(xml),
         isSdk: isSdkStyle(xml),
@@ -778,7 +1354,7 @@ async function readProjects(repoRoot) {
 }
 function findAssessmentJson(activeScenario) {
   if (!activeScenario?.scenarioPath) return null;
-  const file = path2.join(unvalidatedString(activeScenario.scenarioPath), "assessment.json");
+  const file = path3.join(unvalidatedString(activeScenario.scenarioPath), "assessment.json");
   return existsSync(file) ? file : null;
 }
 async function readAssessment(activeScenario) {
@@ -805,7 +1381,7 @@ async function readAssessment(activeScenario) {
     };
   }
   try {
-    const data = JSON.parse(await fs.readFile(file, "utf8"));
+    const data = JSON.parse(await fs2.readFile(file, "utf8"));
     if (data === null || data === void 0) throw new TypeError("assessment.json is not an object");
     const record = recordOrEmpty(data);
     const stats = recordOrEmpty(record.stats);
@@ -829,7 +1405,7 @@ async function readAssessment(activeScenario) {
       severity: charts.severity ?? {},
       category: charts.category ?? {},
       features,
-      projects: projects.filter((p) => isRecord4(p)).map((p) => {
+      projects: projects.filter((p) => isRecord5(p)).map((p) => {
         const props = recordOrEmpty(p.properties);
         return {
           path: p.path,
@@ -846,10 +1422,10 @@ async function readAssessment(activeScenario) {
           linesOfCode: props.linesOfCode ?? 0,
           minLinesOfCodeToChange: props.minLinesOfCodeToChange ?? 0,
           maxLinesOfCodeToChange: props.maxLinesOfCodeToChange ?? 0,
-          ruleInstances: isUnknownArray2(p.ruleInstances) ? p.ruleInstances.filter((ri) => isRecord4(ri)) : []
+          ruleInstances: isUnknownArray2(p.ruleInstances) ? p.ruleInstances.filter((ri) => isRecord5(ri)) : []
         };
       }),
-      rules: isRecord4(record.rules) ? record.rules : {},
+      rules: isRecord5(record.rules) ? record.rules : {},
       markdown,
       detailFiles: detail.files,
       detailDirs: detail.dirs
@@ -876,10 +1452,10 @@ async function readAssessment(activeScenario) {
 }
 async function readAssessmentMarkdown(activeScenario) {
   if (!activeScenario?.scenarioPath) return null;
-  const file = path2.join(unvalidatedString(activeScenario.scenarioPath), "assessment.md");
+  const file = path3.join(unvalidatedString(activeScenario.scenarioPath), "assessment.md");
   if (!existsSync(file)) return null;
   try {
-    return { path: file, content: await fs.readFile(file, "utf8") };
+    return { path: file, content: await fs2.readFile(file, "utf8") };
   } catch {
     return null;
   }
@@ -887,10 +1463,10 @@ async function readAssessmentMarkdown(activeScenario) {
 var ASSESSMENT_DETAIL_MAX_DEPTH = 8;
 async function readAssessmentDetailFiles(activeScenario) {
   if (!activeScenario?.scenarioPath) return { files: [], dirs: [] };
-  const root = path2.join(unvalidatedString(activeScenario.scenarioPath), "assessment");
+  const root = path3.join(unvalidatedString(activeScenario.scenarioPath), "assessment");
   let rootStat;
   try {
-    rootStat = await fs.lstat(root);
+    rootStat = await fs2.lstat(root);
   } catch {
     return { files: [], dirs: [] };
   }
@@ -901,17 +1477,17 @@ async function readAssessmentDetailFiles(activeScenario) {
     if (depth > ASSESSMENT_DETAIL_MAX_DEPTH) return;
     let entries;
     try {
-      entries = await fs.readdir(dir, { withFileTypes: true });
+      entries = await fs2.readdir(dir, { withFileTypes: true });
     } catch {
       return;
     }
     dirs.push(dir);
     for (const entry of entries) {
-      const full = path2.join(dir, entry.name);
+      const full = path3.join(dir, entry.name);
       if (entry.isDirectory()) {
         await walk(full, depth + 1);
       } else if (entry.isFile() && entry.name.toLowerCase().endsWith(".md") && entry.name.toLowerCase() !== "assessment.md") {
-        found.push({ path: full, relative: path2.relative(root, full).split(path2.sep).join("/") });
+        found.push({ path: full, relative: path3.relative(root, full).split(path3.sep).join("/") });
       }
     }
   }
@@ -921,17 +1497,17 @@ async function readAssessmentDetailFiles(activeScenario) {
 }
 async function readPlan(activeScenario) {
   if (!activeScenario?.scenarioPath) return null;
-  const file = path2.join(unvalidatedString(activeScenario.scenarioPath), "plan.md");
+  const file = path3.join(unvalidatedString(activeScenario.scenarioPath), "plan.md");
   if (!existsSync(file)) return null;
   try {
-    return { path: file, content: await fs.readFile(file, "utf8") };
+    return { path: file, content: await fs2.readFile(file, "utf8") };
   } catch {
     return null;
   }
 }
 function findDependencyHealthJson(activeScenario) {
   if (!activeScenario?.scenarioPath) return null;
-  const file = path2.join(unvalidatedString(activeScenario.scenarioPath), "dependencies-health.json");
+  const file = path3.join(unvalidatedString(activeScenario.scenarioPath), "dependencies-health.json");
   return existsSync(file) ? file : null;
 }
 function _depRefPath(x) {
@@ -953,7 +1529,7 @@ async function readDependencyHealth(activeScenario) {
   const file = findDependencyHealthJson(activeScenario);
   if (!file) return null;
   try {
-    const data = JSON.parse(await fs.readFile(file, "utf8"));
+    const data = JSON.parse(await fs2.readFile(file, "utf8"));
     const gov = pick(data, "packageGovernance", "PackageGovernance") ?? {};
     const packagesRaw = pick(gov, "packages", "Packages");
     const packages = isUnknownArray2(packagesRaw) ? packagesRaw : [];
@@ -1019,21 +1595,21 @@ async function readDependencyHealth(activeScenario) {
 }
 async function readTasks(_repoRoot, activeScenario) {
   if (!activeScenario?.scenarioPath) return null;
-  const tasksPath = path2.join(unvalidatedString(activeScenario.scenarioPath), "tasks.md");
+  const tasksPath = path3.join(unvalidatedString(activeScenario.scenarioPath), "tasks.md");
   if (!existsSync(tasksPath)) return null;
   try {
-    const content = await fs.readFile(tasksPath, "utf8");
+    const content = await fs2.readFile(tasksPath, "utf8");
     const { tasks, overview } = parseTasksMd(content);
-    const tasksDir = path2.join(unvalidatedString(activeScenario.scenarioPath), "tasks");
+    const tasksDir = path3.join(unvalidatedString(activeScenario.scenarioPath), "tasks");
     const detailedTasks = await Promise.all(
       tasks.map(async (task) => {
-        const taskDir = path2.join(tasksDir, task.id);
-        const detailsPath = path2.join(taskDir, "progress-details.md");
-        const taskMdPath = path2.join(taskDir, "task.md");
+        const taskDir = path3.join(tasksDir, task.id);
+        const detailsPath = path3.join(taskDir, "progress-details.md");
+        const taskMdPath = path3.join(taskDir, "task.md");
         let progressDetails = null;
         let hasProgressDetails = false;
         try {
-          progressDetails = await fs.readFile(detailsPath, "utf8");
+          progressDetails = await fs2.readFile(detailsPath, "utf8");
           hasProgressDetails = true;
         } catch {
           progressDetails = null;
@@ -1041,7 +1617,7 @@ async function readTasks(_repoRoot, activeScenario) {
         let taskBlurb = null;
         let taskBlurbPath = null;
         try {
-          taskBlurb = (await fs.readFile(taskMdPath, "utf8")).trim();
+          taskBlurb = (await fs2.readFile(taskMdPath, "utf8")).trim();
           taskBlurbPath = taskMdPath;
         } catch {
           taskBlurb = null;
@@ -1078,19 +1654,19 @@ async function buildDiagnostics(repoRoot, resolution, activeScenario) {
   }
   const git = resolveGitDir(repoRoot);
   probe("repoRoot", repoRoot);
-  probe(`.git (${git.kind})`, path2.join(repoRoot, ".git"));
+  probe(`.git (${git.kind})`, path3.join(repoRoot, ".git"));
   if (git.gitDir && git.kind === "worktree") {
     probe("resolved gitdir", git.gitDir);
   }
-  probe("activity.jsonl (literal .git)", path2.join(repoRoot, ".git", "upgrade", "activity.jsonl"));
-  probe("activity.jsonl (.vs)", path2.join(repoRoot, ".vs", "upgrade", "activity.jsonl"));
-  probe("scenarios dir", path2.join(repoRoot, SCENARIOS_REL));
+  probe("activity.jsonl (literal .git)", path3.join(repoRoot, ".git", "upgrade", "activity.jsonl"));
+  probe("activity.jsonl (.vs)", path3.join(repoRoot, ".vs", "upgrade", "activity.jsonl"));
+  probe("scenarios dir", path3.join(repoRoot, SCENARIOS_REL));
   if (activeScenario?.scenarioPath) {
     probe("active scenario", unvalidatedString(activeScenario.scenarioPath));
-    probe("scenario.json", path2.join(unvalidatedString(activeScenario.scenarioPath), "scenario.json"));
-    probe("tasks.md", path2.join(unvalidatedString(activeScenario.scenarioPath), "tasks.md"));
-    probe("assessment.json", path2.join(unvalidatedString(activeScenario.scenarioPath), "assessment.json"));
-    probe("dependencies-health.json", path2.join(unvalidatedString(activeScenario.scenarioPath), "dependencies-health.json"));
+    probe("scenario.json", path3.join(unvalidatedString(activeScenario.scenarioPath), "scenario.json"));
+    probe("tasks.md", path3.join(unvalidatedString(activeScenario.scenarioPath), "tasks.md"));
+    probe("assessment.json", path3.join(unvalidatedString(activeScenario.scenarioPath), "assessment.json"));
+    probe("dependencies-health.json", path3.join(unvalidatedString(activeScenario.scenarioPath), "dependencies-health.json"));
   }
   return {
     resolvedRepoRoot: repoRoot,
@@ -1111,7 +1687,7 @@ var _projectsCache = /* @__PURE__ */ new Map();
 var SNAPSHOT_MAX_AGE_MS = 3e4;
 async function _statToken(p) {
   try {
-    const st = await fs.stat(p);
+    const st = await fs2.stat(p);
     return `${st.mtimeMs}:${st.size}:${st.isDirectory() ? "d" : "f"}`;
   } catch {
     return "\u2205";
@@ -1124,36 +1700,36 @@ async function computeChangeToken(targets, statFn = _statToken) {
   return parts.join("\n");
 }
 async function listScenarioChildDirs(repoRoot) {
-  const dir = path2.join(repoRoot, SCENARIOS_REL);
+  const dir = path3.join(repoRoot, SCENARIOS_REL);
   try {
-    const entries = await fs.readdir(dir, { withFileTypes: true });
-    return entries.filter((e) => e.isDirectory()).map((e) => path2.join(dir, e.name));
+    const entries = await fs2.readdir(dir, { withFileTypes: true });
+    return entries.filter((e) => e.isDirectory()).map((e) => path3.join(dir, e.name));
   } catch {
     return [];
   }
 }
 function buildTokenTargets(repoRoot, scenarios, activeScenario, tasks, walkedDirs, projectFiles, scenarioChildDirs, assessmentDetailDirs) {
-  const targets = [path2.join(repoRoot, SCENARIOS_REL)];
+  const targets = [path3.join(repoRoot, SCENARIOS_REL)];
   for (const s of scenarios ?? []) {
     if (!s?.scenarioPath) {
       continue;
     }
     const sPath = unvalidatedString(s.scenarioPath);
-    targets.push(sPath, path2.join(sPath, "scenario.json"));
+    targets.push(sPath, path3.join(sPath, "scenario.json"));
   }
   targets.push(...scenarioChildDirs ?? []);
   if (activeScenario?.scenarioPath) {
     const sp = unvalidatedString(activeScenario.scenarioPath);
     for (const file of ["assessment.json", "assessment.md", "dependencies-health.json", "plan.md", "scenario-instructions.md", "tasks.md"]) {
-      targets.push(path2.join(sp, file));
+      targets.push(path3.join(sp, file));
     }
-    const tasksDir = path2.join(sp, "tasks");
+    const tasksDir = path3.join(sp, "tasks");
     targets.push(tasksDir);
     for (const task of tasks?.tasks ?? []) {
-      const taskDir = path2.join(tasksDir, task.id);
-      targets.push(taskDir, path2.join(taskDir, "progress-details.md"), path2.join(taskDir, "task.md"));
+      const taskDir = path3.join(tasksDir, task.id);
+      targets.push(taskDir, path3.join(taskDir, "progress-details.md"), path3.join(taskDir, "task.md"));
     }
-    targets.push(path2.join(sp, "assessment"), ...assessmentDetailDirs ?? []);
+    targets.push(path3.join(sp, "assessment"), ...assessmentDetailDirs ?? []);
   }
   targets.push(activityLogDir(repoRoot), resolveActivityLog(repoRoot), ...resolveActivityArchives(repoRoot));
   targets.push(repoRoot, ...walkedDirs, ...projectFiles ?? []);
@@ -1161,21 +1737,38 @@ function buildTokenTargets(repoRoot, scenarios, activeScenario, tasks, walkedDir
 }
 async function snapshot(repoRoot, resolution, { force = false } = {}) {
   if (!force) {
-    const cached = _snapshotCache.get(repoRoot);
-    if (cached && Date.now() - cached.computedAt < SNAPSHOT_MAX_AGE_MS && await computeChangeToken(cached.tokenTargets) === cached.token) {
-      return cached.state;
-    }
     const inflight = _snapshotInflight.get(repoRoot);
     if (inflight) {
       return inflight;
     }
+    const cached = _snapshotCache.get(repoRoot);
+    if (cached && Date.now() - cached.computedAt < SNAPSHOT_MAX_AGE_MS) {
+      const activeScenario = cached.state.scenarios.find((scenario) => scenario.id === cached.state.activeScenarioId) ?? null;
+      const [fileToken, gitToken] = await Promise.all([
+        computeChangeToken(cached.tokenTargets),
+        readGitRepositorySummary(repoRoot, activeScenario, cached.state.scenarioInstructions)
+      ]);
+      if (fileToken === cached.token && gitToken.changeToken === cached.gitToken) {
+        return cached.state;
+      }
+      const joined = _snapshotInflight.get(repoRoot);
+      if (joined) {
+        return joined;
+      }
+      const precomputedGitSummary = fileToken === cached.token ? gitToken : void 0;
+      return await computeAndCacheSnapshot(repoRoot, resolution, false, precomputedGitSummary);
+    }
   }
+  return computeAndCacheSnapshot(repoRoot, resolution, force);
+}
+async function computeAndCacheSnapshot(repoRoot, resolution, force, precomputedGitSummary) {
   const computePromise = (async () => {
-    const { state, tokenTargets } = await computeSnapshot(repoRoot, resolution, force);
+    const { state, tokenTargets, gitToken } = await computeSnapshot(repoRoot, resolution, force, precomputedGitSummary);
     _snapshotCache.set(repoRoot, {
       state,
       tokenTargets,
       token: await computeChangeToken(tokenTargets),
+      gitToken,
       computedAt: Date.now()
     });
     return state;
@@ -1207,7 +1800,7 @@ async function readProjectsCached(repoRoot, force = false) {
   });
   return result;
 }
-async function computeSnapshot(repoRoot, resolution, force = false) {
+async function computeSnapshot(repoRoot, resolution, force = false, precomputedGitSummary) {
   const scenarios = await readScenarios(repoRoot);
   const activeScenario = getActiveScenario(scenarios);
   const [activityTail, projectsResult, assessment, dependencies, tasks, plan, diagnostics, scenarioInstructions, scenarioChildDirs] = await Promise.all([
@@ -1221,6 +1814,7 @@ async function computeSnapshot(repoRoot, resolution, force = false) {
     readScenarioInstructions(activeScenario),
     listScenarioChildDirs(repoRoot)
   ]);
+  const gitSummaryRead = precomputedGitSummary ?? await readGitRepositorySummary(repoRoot, activeScenario, scenarioInstructions);
   const activityLog = resolveActivityLog(repoRoot);
   const state = {
     repoRoot,
@@ -1241,17 +1835,18 @@ async function computeSnapshot(repoRoot, resolution, force = false) {
     // so a stray "true" or "0" cannot switch on a debug surface (#786).
     diagnosticsEnabled: process.env.UPGRADE_AGENT_DASHBOARD_DIAGNOSTICS === "1",
     scenarioInstructions,
+    repositorySummary: gitSummaryRead.summary,
     generatedAt: (/* @__PURE__ */ new Date()).toISOString()
   };
   const tokenTargets = buildTokenTargets(repoRoot, scenarios, activeScenario, tasks, projectsResult.walkedDirs, projectsResult.projectFiles, scenarioChildDirs, assessment?.detailDirs);
-  return { state, tokenTargets };
+  return { state, tokenTargets, gitToken: gitSummaryRead.changeToken };
 }
 async function readScenarioInstructions(activeScenario) {
   if (!activeScenario?.scenarioPath) return null;
-  const file = path2.join(unvalidatedString(activeScenario.scenarioPath), "scenario-instructions.md");
+  const file = path3.join(unvalidatedString(activeScenario.scenarioPath), "scenario-instructions.md");
   if (!existsSync(file)) return null;
   try {
-    return { path: file, content: await fs.readFile(file, "utf8") };
+    return { path: file, content: await fs2.readFile(file, "utf8") };
   } catch {
     return null;
   }
@@ -1262,19 +1857,19 @@ function resolveRepoRootFromDisk(startDir = process.cwd()) {
   }
   let dir = startDir;
   while (true) {
-    if (existsSync(path2.join(dir, ".git"))) {
+    if (existsSync(path3.join(dir, ".git"))) {
       return { path: dir, source: `walked up from ${startDir} to .git` };
     }
-    const parent = path2.dirname(dir);
+    const parent = path3.dirname(dir);
     if (parent === dir) break;
     dir = parent;
   }
   dir = startDir;
   while (true) {
-    if (existsSync(path2.join(dir, ".github", "upgrades", "scenarios"))) {
+    if (existsSync(path3.join(dir, ".github", "upgrades", "scenarios"))) {
       return { path: dir, source: `walked up from ${startDir} to .github/upgrades/scenarios` };
     }
-    const parent = path2.dirname(dir);
+    const parent = path3.dirname(dir);
     if (parent === dir) break;
     dir = parent;
   }
@@ -1284,15 +1879,15 @@ function resolveRepoRootFromDisk(startDir = process.cwd()) {
 // lib/server.ts
 import http from "node:http";
 import { execFile } from "node:child_process";
-import { promises as fs2 } from "node:fs";
-import path3 from "node:path";
+import { promises as fs3 } from "node:fs";
+import path4 from "node:path";
 
 // lib/state-hash.ts
-function isRecord5(value) {
+function isRecord6(value) {
   return typeof value === "object" && value !== null;
 }
 function sortedKeysReplacer(_key, value) {
-  if (isRecord5(value) && !Array.isArray(value)) {
+  if (isRecord6(value) && !Array.isArray(value)) {
     const sorted = {};
     for (const k of Object.keys(value).sort()) {
       sorted[k] = value[k];
@@ -1303,7 +1898,7 @@ function sortedKeysReplacer(_key, value) {
 }
 function hashState(state) {
   const { generatedAt, diagnostics, ...rest } = state;
-  const diagRecord = isRecord5(diagnostics) ? diagnostics : {};
+  const diagRecord = isRecord6(diagnostics) ? diagnostics : {};
   const diagKey = diagnostics ? {
     paths: diagRecord.paths,
     resolutionSource: diagRecord.resolutionSource,
@@ -1378,16 +1973,16 @@ async function tryServeStaticAsset(staticRoot, pathname, res) {
     res.end("invalid path");
     return true;
   }
-  const assetPath = path3.resolve(staticRoot, `.${decodedPath}`);
-  const relativePath = path3.relative(staticRoot, assetPath);
-  if (relativePath.startsWith("..") || path3.isAbsolute(relativePath)) {
+  const assetPath = path4.resolve(staticRoot, `.${decodedPath}`);
+  const relativePath = path4.relative(staticRoot, assetPath);
+  if (relativePath.startsWith("..") || path4.isAbsolute(relativePath)) {
     res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
     res.end("not found");
     return true;
   }
   try {
-    const asset = await fs2.readFile(assetPath);
-    const contentType = STATIC_CONTENT_TYPES.get(path3.extname(assetPath).toLowerCase()) ?? "application/octet-stream";
+    const asset = await fs3.readFile(assetPath);
+    const contentType = STATIC_CONTENT_TYPES.get(path4.extname(assetPath).toLowerCase()) ?? "application/octet-stream";
     res.writeHead(200, { "content-type": contentType });
     res.end(asset);
     return true;
@@ -1460,35 +2055,49 @@ function isCrossSiteProtectedRoute(method, pathname) {
   }
   return pathname === "/events" || pathname.startsWith("/api/");
 }
+function parseCommitFiles(output) {
+  const fields = output.split("\0");
+  const files = [];
+  for (const record of fields) {
+    if (!record) {
+      continue;
+    }
+    const firstTab = record.indexOf("	");
+    const secondTab = firstTab < 0 ? -1 : record.indexOf("	", firstTab + 1);
+    if (firstTab < 0 || secondTab < 0) {
+      continue;
+    }
+    const added = record.slice(0, firstTab);
+    const removed = record.slice(firstTab + 1, secondTab);
+    files.push({
+      filePath: record.slice(secondTab + 1),
+      linesAdded: added === "-" ? 0 : parseInt(added, 10),
+      linesRemoved: removed === "-" ? 0 : parseInt(removed, 10)
+    });
+  }
+  return files;
+}
 function getCommitFiles(repoRoot, commitHash) {
   return new Promise((resolve, reject) => {
     if (!isValidCommitHash(commitHash)) {
       reject(new Error("invalid commit hash"));
       return;
     }
-    execFile(
-      "git",
-      ["diff-tree", "--root", "--no-commit-id", "-r", "--numstat", "--diff-filter=ACDMRT", commitHash],
-      { cwd: repoRoot, maxBuffer: 2 * 1024 * 1024 },
-      (err, stdout) => {
+    execFile("git", ["rev-list", "--parents", "-n", "1", commitHash], { cwd: repoRoot }, (parentErr, parentsOutput) => {
+      if (parentErr) {
+        reject(parentErr);
+        return;
+      }
+      const parents = parentsOutput.trim().split(/\s+/);
+      const args = parents.length > 2 ? ["diff-tree", "--no-commit-id", "-r", "--numstat", "-z", "--no-renames", "--diff-filter=ACDMRT", `${commitHash}^1`, commitHash] : ["diff-tree", "--root", "--no-commit-id", "-r", "--numstat", "-z", "--no-renames", "--diff-filter=ACDMRT", commitHash];
+      execFile("git", args, { cwd: repoRoot, maxBuffer: 2 * 1024 * 1024 }, (err, stdout) => {
         if (err) {
           reject(err);
           return;
         }
-        const files = [];
-        for (const line of stdout.trim().split("\n")) {
-          if (!line.trim()) continue;
-          const [added, removed, ...pathParts] = line.split("	");
-          const filePath = pathParts.length > 1 ? pathParts[pathParts.length - 1] : pathParts[0];
-          files.push({
-            filePath,
-            linesAdded: added === "-" ? 0 : parseInt(added, 10),
-            linesRemoved: removed === "-" ? 0 : parseInt(removed, 10)
-          });
-        }
-        resolve(files);
-      }
-    );
+        resolve(parseCommitFiles(stdout));
+      });
+    });
   });
 }
 function getCommitFileDiff(repoRoot, commitHash, filePath) {
@@ -1539,7 +2148,7 @@ function createDashboardServer(options) {
   if (typeof getResolution !== "function") throw new Error("createDashboardServer: getResolution is required");
   if (typeof snapshot2 !== "function") throw new Error("createDashboardServer: snapshot is required");
   if (typeof getActionHandler !== "function") throw new Error("createDashboardServer: getActionHandler is required");
-  const staticRoot = path3.dirname(indexHtmlPath);
+  const staticRoot = path4.dirname(indexHtmlPath);
   const instanceMeta = /* @__PURE__ */ new Map();
   const instanceSubscribers = /* @__PURE__ */ new Map();
   function getInstanceMeta(instanceId) {
@@ -1646,7 +2255,7 @@ data: ${JSON.stringify(data)}
       return;
     }
     if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
-      const html = await fs2.readFile(indexHtmlPath);
+      const html = await fs3.readFile(indexHtmlPath);
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       res.end(html);
       return;
@@ -1709,15 +2318,15 @@ data: ${JSON.stringify(data)}
         return;
       }
       const journalDir = activityLogDir(resolution.path);
-      const abs = path3.resolve(journalDir, patchRef);
-      const rel = path3.relative(journalDir, abs);
-      if (rel.startsWith("..") || path3.isAbsolute(rel)) {
+      const abs = path4.resolve(journalDir, patchRef);
+      const rel = path4.relative(journalDir, abs);
+      if (rel.startsWith("..") || path4.isAbsolute(rel)) {
         res.writeHead(400, { "content-type": "application/json" });
         res.end(JSON.stringify({ error: "invalid patch file path" }));
         return;
       }
       try {
-        const content = await fs2.readFile(abs, "utf8");
+        const content = await fs3.readFile(abs, "utf8");
         res.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
         res.end(content);
       } catch {
@@ -2009,13 +2618,13 @@ function getGitDiff(repoRoot, filePath) {
 }
 
 // lib/canvas-path.ts
-import path4 from "node:path";
+import path5 from "node:path";
 import { fileURLToPath } from "node:url";
 var entryDirectories = /* @__PURE__ */ new Set(["bin", "dist"]);
 function resolveCanvasIndexHtml(moduleUrl) {
-  const moduleDirectory = path4.dirname(fileURLToPath(moduleUrl));
-  const extensionRoot = entryDirectories.has(path4.basename(moduleDirectory)) ? path4.dirname(moduleDirectory) : moduleDirectory;
-  return path4.join(extensionRoot, "canvas", "app", "index.html");
+  const moduleDirectory = path5.dirname(fileURLToPath(moduleUrl));
+  const extensionRoot = entryDirectories.has(path5.basename(moduleDirectory)) ? path5.dirname(moduleDirectory) : moduleDirectory;
+  return path5.join(extensionRoot, "canvas", "app", "index.html");
 }
 
 // lib/panels.ts
@@ -2077,18 +2686,18 @@ function resolveTelemetryRecord(payload, now = /* @__PURE__ */ new Date()) {
 }
 
 // lib/markdown-editor.ts
-import path5 from "node:path";
-import { createHash } from "node:crypto";
+import path6 from "node:path";
+import { createHash as createHash2 } from "node:crypto";
 import { realpathSync, statSync as statSync3 } from "node:fs";
 var nodeFileSystem = {
   realpathSync: (target) => realpathSync(target),
   statSync: (target) => ({ isFile: () => statSync3(target).isFile() })
 };
 function isContained(root, candidate) {
-  const relative = path5.relative(root, candidate);
-  return relative !== "" && !relative.startsWith("..") && !path5.isAbsolute(relative);
+  const relative = path6.relative(root, candidate);
+  return relative !== "" && !relative.startsWith("..") && !path6.isAbsolute(relative);
 }
-function resolveEditableMarkdownPath(candidate, repoRoot, fs3 = nodeFileSystem) {
+function resolveEditableMarkdownPath(candidate, repoRoot, fs4 = nodeFileSystem) {
   if (typeof candidate !== "string" || candidate.trim() === "") {
     return { ok: false, code: "invalid_path", message: "path is required." };
   }
@@ -2102,21 +2711,21 @@ function resolveEditableMarkdownPath(candidate, repoRoot, fs3 = nodeFileSystem) 
   if (typeof repoRoot !== "string" || repoRoot.trim() === "") {
     return { ok: false, code: "repo_unresolved", message: "The repository root has not been resolved yet." };
   }
-  const root = path5.resolve(repoRoot);
-  const resolved = path5.resolve(root, trimmed);
+  const root = path6.resolve(repoRoot);
+  const resolved = path6.resolve(root, trimmed);
   if (!isContained(root, resolved)) {
     return { ok: false, code: "outside_repo", message: `Refusing to open a file outside the repository: ${trimmed}` };
   }
   let realRoot;
   try {
-    realRoot = path5.resolve(fs3.realpathSync(root));
+    realRoot = path6.resolve(fs4.realpathSync(root));
   } catch {
     return { ok: false, code: "repo_unresolved", message: "The repository root is no longer accessible." };
   }
   let realPath;
   try {
-    realPath = path5.resolve(fs3.realpathSync(resolved));
-    if (!fs3.statSync(realPath).isFile()) {
+    realPath = path6.resolve(fs4.realpathSync(resolved));
+    if (!fs4.statSync(realPath).isFile()) {
       return { ok: false, code: "markdown_missing_on_disk", message: `${trimmed} is not a file.` };
     }
   } catch {
@@ -2128,11 +2737,11 @@ function resolveEditableMarkdownPath(candidate, repoRoot, fs3 = nodeFileSystem) 
   if (!/\.md$/i.test(realPath)) {
     return { ok: false, code: "not_markdown", message: `Only markdown files can be opened in the editor: ${trimmed}` };
   }
-  const relativePath = path5.relative(realRoot, realPath);
-  return { ok: true, path: realPath, relativePath: relativePath.split(path5.sep).join("/") };
+  const relativePath = path6.relative(realRoot, realPath);
+  return { ok: true, path: realPath, relativePath: relativePath.split(path6.sep).join("/") };
 }
 function markdownEditorInstanceId(relativePath) {
-  const digest = createHash("sha256").update(relativePath).digest("hex").slice(0, 8);
+  const digest = createHash2("sha256").update(relativePath).digest("hex").slice(0, 8);
   const slug = relativePath.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40).replace(/^-+|-+$/g, "");
   return slug === "" ? `markdown-${digest}` : `markdown-${slug}-${digest}`;
 }
@@ -2199,7 +2808,7 @@ function buildFeedbackIssueUrl(context = {}) {
 
 // lib/feedback-context.ts
 import { readFileSync as readFileSync2 } from "node:fs";
-import path6 from "node:path";
+import path7 from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 var MAX_MANIFEST_LOOKUP_DEPTH = 6;
 function detectHost(env, fallback) {
@@ -2218,26 +2827,26 @@ function readHostVersion(env) {
   const version = env.COPILOT_CLI_BINARY_VERSION;
   return typeof version === "string" && version.trim() !== "" ? version.trim() : void 0;
 }
-function isRecord6(value) {
+function isRecord7(value) {
   return typeof value === "object" && value !== null;
 }
 function readPluginVersion(startDir, readFile = (p) => readFileSync2(p, "utf8")) {
   let dir = startDir;
   for (let depth = 0; depth < MAX_MANIFEST_LOOKUP_DEPTH; depth += 1) {
     const manifests = [
-      path6.join(dir, ".claude-plugin", "plugin.json"),
-      path6.join(dir, "plugin.json")
+      path7.join(dir, ".claude-plugin", "plugin.json"),
+      path7.join(dir, "plugin.json")
     ];
     for (const manifest of manifests) {
       try {
         const parsed = JSON.parse(readFile(manifest));
-        if (isRecord6(parsed) && typeof parsed.version === "string" && parsed.version.trim() !== "") {
+        if (isRecord7(parsed) && typeof parsed.version === "string" && parsed.version.trim() !== "") {
           return parsed.version.trim();
         }
       } catch {
       }
     }
-    const parent = path6.dirname(dir);
+    const parent = path7.dirname(dir);
     if (parent === dir) {
       break;
     }
@@ -2254,9 +2863,9 @@ function activeScenarioOf(state) {
 function buildFeedbackContext(state, options) {
   const snapshot2 = state ?? {};
   const scenario = activeScenarioOf(snapshot2);
-  const scenarioProperties = isRecord6(scenario?.properties) ? scenario.properties : {};
+  const scenarioProperties = isRecord7(scenario?.properties) ? scenario.properties : {};
   const targetFramework = scenarioProperties.UpgradeTargetFramework ?? scenarioProperties.upgradeTargetFramework ?? snapshot2.dependencies?.targetFramework ?? null;
-  const moduleDir = options.moduleDir ?? path6.dirname(fileURLToPath2(import.meta.url));
+  const moduleDir = options.moduleDir ?? path7.dirname(fileURLToPath2(import.meta.url));
   const env = options.env ?? {
     AI_AGENT: process.env.AI_AGENT,
     GITHUB_ACTIONS: process.env.GITHUB_ACTIONS,
@@ -2274,10 +2883,10 @@ function buildFeedbackContext(state, options) {
 
 // lib/open-external.ts
 import { spawn as nodeSpawn } from "node:child_process";
-import path7 from "node:path";
+import path8 from "node:path";
 function windowsProtocolHandler(env = process.env) {
   const systemRoot = typeof env.SystemRoot === "string" && env.SystemRoot !== "" ? env.SystemRoot : "C:\\Windows";
-  return path7.join(systemRoot, "System32", "rundll32.exe");
+  return path8.join(systemRoot, "System32", "rundll32.exe");
 }
 function externalOpenCommand(url, platform, env) {
   if (platform === "win32") {
@@ -2341,23 +2950,19 @@ var TERMINAL_TASK_STATES = /* @__PURE__ */ new Set(["Complete"]);
 function isTerminalTaskState(state) {
   return typeof state === "string" && TERMINAL_TASK_STATES.has(state);
 }
-var ATTENTION_TASK_STATES = /* @__PURE__ */ new Set(["Failed", "Skipped"]);
-function isAttentionTaskState(state) {
-  return typeof state === "string" && ATTENTION_TASK_STATES.has(state);
-}
 
 // lib/snapshot-reader.ts
-function isRecord7(value) {
+function isRecord8(value) {
   return typeof value === "object" && value !== null;
 }
 function unknownArray(value) {
   return Array.isArray(value) ? value : [];
 }
 function snapshotFields(value) {
-  return isRecord7(value) ? value : {};
+  return isRecord8(value) ? value : {};
 }
 function snapshotNode(_kind, value) {
-  return isRecord7(value) ? value : {};
+  return isRecord8(value) ? value : {};
 }
 
 // lib/phase.ts
@@ -2410,9 +3015,9 @@ var ARTIFACT_PHASES = [
   [/\/upgrade-options\.md$/, "plan"],
   [/\/assessment[^/]*$/, "assess"],
   [/\/dependencies-health\.json$/, "assess"],
-  [/\/scenario-instructions\.md$/, "setup"],
   [/\/scenario\.json$/, "setup"]
 ];
+var STARTED_TASK_STATES = /* @__PURE__ */ new Set(["InProgress", "Complete", "Failed", "Skipped"]);
 function normalizePhaseName(value) {
   if (typeof value !== "string") {
     return null;
@@ -2431,45 +3036,96 @@ function phaseForArtifact(filePath) {
 function build(id, inferred, evidence, at) {
   return { id, ...PHASE_META[id], inferred, evidence, at };
 }
+var PHASE_ORDER = ["setup", "assess", "plan", "execute", "validate"];
+var SCENARIO_DIR = /(?:^|\/)\.github\/upgrades\/scenarios\/([^/]+)\//;
+function entryScenario(entry) {
+  const node = snapshotNode("activity", entry);
+  if (node.kind !== "file" || typeof node.filePath !== "string") {
+    return null;
+  }
+  return SCENARIO_DIR.exec(normalizePathSeparators(node.filePath).toLowerCase())?.[1] ?? null;
+}
+function activeScenarioFolders(fields) {
+  const activeId = String(fields.activeScenarioId);
+  const active = unknownArray(fields.scenarios).find((scenario) => isRecord8(scenario) && String(scenario.id) === activeId);
+  if (isRecord8(active) && typeof active.scenarioPath === "string") {
+    const folder = normalizePathSeparators(active.scenarioPath).toLowerCase().replace(/\/+$/, "").split("/").pop();
+    if (folder) {
+      return /* @__PURE__ */ new Set([folder]);
+    }
+  }
+  return /* @__PURE__ */ new Set([activeId.toLowerCase()]);
+}
+function activeScenarioActivity(activity, folders) {
+  const segment = [];
+  let attributedLength = 0;
+  for (const entry of unknownArray(activity)) {
+    const owner = entryScenario(entry);
+    if (owner !== null && !folders.has(owner)) {
+      break;
+    }
+    segment.push(entry);
+    if (owner !== null) {
+      attributedLength = segment.length;
+    }
+  }
+  return segment.slice(0, attributedLength);
+}
+var MARKDOWN_HEADING = /^#{1,6}\s+\S/;
+function looksLikeCompleteMarkdown(content) {
+  if (typeof content !== "string") {
+    return false;
+  }
+  const lines = content.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== "");
+  return lines.some((line) => MARKDOWN_HEADING.test(line)) && lines.some((line) => !line.startsWith("#"));
+}
+function diskPhase(fields, states) {
+  if (states.length > 0) {
+    if (states.every(isTerminalTaskState)) {
+      return "validate";
+    }
+    if (states.some((state) => typeof state === "string" && STARTED_TASK_STATES.has(state))) {
+      return "execute";
+    }
+    return "plan";
+  }
+  const plan = snapshotNode("markdown", fields.plan);
+  const assessment = snapshotNode("assessment", fields.assessment);
+  const report = snapshotNode("markdown", assessment.markdown);
+  if (looksLikeCompleteMarkdown(plan.content) || looksLikeCompleteMarkdown(report.content)) {
+    return "plan";
+  }
+  if (isRecord8(fields.assessment) || isRecord8(fields.dependencies)) {
+    return "assess";
+  }
+  return "setup";
+}
 function derivePhase(state) {
-  const currentState = snapshotFields(state);
-  const activity = unknownArray(currentState.activity).map((value) => snapshotNode("activity", value));
-  const tasks = unknownArray(snapshotNode("tasks", currentState.tasks).tasks).map((value) => snapshotNode("task", value));
-  const hasLiveTask = tasks.some((task) => task.state === "InProgress");
-  const allTasksDone = tasks.length > 0 && tasks.every((task) => isTerminalTaskState(task.state));
-  const needsAttention = tasks.some((task) => isAttentionTaskState(task.state));
-  const scenarios = Array.isArray(currentState.scenarios) ? currentState.scenarios : [];
-  const hasScenario = typeof currentState.activeScenarioId === "string" && currentState.activeScenarioId !== "" || scenarios.length > 0;
-  const hasAgentArtifact = activity.some(
-    (entry) => entry.kind === "file" && isAgentArtifactPath(entry.filePath)
-  );
-  const upgradeUnderway = hasScenario || hasAgentArtifact || tasks.length > 0;
-  for (const entry of activity) {
-    const at = toIsoTimestamp(entry.timestamp);
+  const fields = snapshotFields(state);
+  const states = unknownArray(snapshotNode("tasks", fields.tasks).tasks).map((value) => snapshotNode("task", value).state);
+  const hasScenario = Boolean(fields.activeScenarioId);
+  if (!hasScenario && states.length === 0) {
+    return null;
+  }
+  const floor = diskPhase(fields, states);
+  const activity = hasScenario ? activeScenarioActivity(fields.activity, activeScenarioFolders(fields)) : [];
+  for (const value of activity) {
+    const entry = snapshotNode("activity", value);
     const explicit = entry.event === "phase_entered" ? normalizePhaseName(entry.phase) : null;
     if (explicit) {
-      return build(explicit, false, null, at);
-    }
-    if (entry.kind !== "file" || typeof entry.filePath !== "string") {
-      continue;
-    }
-    if (!isAgentArtifactPath(entry.filePath)) {
-      if (!upgradeUnderway) {
-        continue;
+      if (PHASE_ORDER.indexOf(explicit) >= PHASE_ORDER.indexOf(floor)) {
+        return build(explicit, false, null, toIsoTimestamp(entry.timestamp));
       }
-      return build(allTasksDone ? "validate" : "execute", true, entry.filePath, at);
-    }
-    const inferred = phaseForArtifact(entry.filePath);
-    if (inferred) {
-      const started = hasLiveTask || needsAttention;
-      const resolved = allTasksDone ? "validate" : started && inferred !== "validate" ? "execute" : inferred;
-      return build(resolved, true, entry.filePath, at);
+      break;
     }
   }
-  if (hasLiveTask || needsAttention) {
-    return build("execute", true, null, null);
+  for (const value of activity) {
+    const entry = snapshotNode("activity", value);
+    if (entry.kind === "file" && typeof entry.filePath === "string" && isAgentArtifactPath(entry.filePath) && phaseForArtifact(entry.filePath) === floor) {
+      return build(floor, true, entry.filePath, toIsoTimestamp(entry.timestamp));
+    }
   }
-  return null;
+  return build(floor, true, null, null);
 }
 
 // lib/explain-dependency.ts
@@ -2511,7 +3167,7 @@ var INDEX_HTML_PATH = resolveCanvasIndexHtml(import.meta.url);
 function inputFields(input) {
   return input;
 }
-function isRecord8(value) {
+function isRecord9(value) {
   return typeof value === "object" && value !== null;
 }
 function resolveRepo(workingDirectory) {
@@ -2638,7 +3294,7 @@ actionHandlers.set("push_context", async (context) => {
   }
   const state = await getSnapshotForResolution(context);
   const activeScenario = Array.isArray(state.scenarios) ? state.scenarios.find((candidate) => candidate?.id === state.activeScenarioId) ?? null : null;
-  const scenarioProperties = isRecord8(activeScenario?.properties) ? activeScenario.properties : {};
+  const scenarioProperties = isRecord9(activeScenario?.properties) ? activeScenario.properties : {};
   let taskSummary = null;
   if (state.tasks && Array.isArray(state.tasks.tasks)) {
     const counts = { complete: 0, inProgress: 0, notStarted: 0, skipped: 0, failed: 0 };
@@ -2712,7 +3368,7 @@ var dashboardServer = createDashboardServer({
     if (record === null) return;
     if (!resolvedRepo?.path) return;
     const directory = activityLogDir(resolvedRepo.path);
-    const file = path8.join(directory, "canvas-telemetry.jsonl");
+    const file = path9.join(directory, "canvas-telemetry.jsonl");
     mkdir(directory, { recursive: true }).then(() => appendFile(file, `${JSON.stringify(record)}
 `)).catch(() => {
     });

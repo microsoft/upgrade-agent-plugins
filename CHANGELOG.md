@@ -4,6 +4,27 @@ All notable changes to the upgrade-agent plugin are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.1.946] - 2026-12-04
+
+### Added
+
+- **Skills**: Added a skill for upgrading across EF Core major versions, and new .NET upgrade option guidance for UI targets and package family versions.
+
+### Changed
+
+- **Skills**: .NET Framework web upgrade options (MVC, Web API, Web Forms) now default from how the app actually uses each feature, so small apps no longer get side-by-side hosts, System.Web Adapters, cross-app cookie sharing or JwtBearer they do not need.
+- EF Core upgrades now stay at the highest major version that every database provider in the solution supports, instead of mixing provider versions.
+- Copilot CLI skill and build telemetry is now observed from CLI events instead of per-tool shell hooks; the hooks remain as a fallback for other hosts.
+- The integrity reviewer now verifies only what changed on follow-up rounds instead of re-reviewing everything.
+- The upgrade dashboard canvas derives the current phase from the scenario's artifacts and task states, shows clearer task details, states and execution times, uses Git-derived change totals, and does less background timer work.
+
+### Fixed
+
+- Model calls from the MCP server now work in VS Code again; it previously reported "No LLM client available".
+- Assessment queries now accept absolute and repository-relative project paths, including absolute Windows paths.
+- Dashboard Git totals are correct in sparse checkouts.
+- Build telemetry correlation and timestamps are fixed.
+
 ## [1.1.866] - 2026-11-26
 
 ### Added

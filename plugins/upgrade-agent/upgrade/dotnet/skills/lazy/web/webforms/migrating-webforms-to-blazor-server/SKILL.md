@@ -22,6 +22,13 @@ Migrate ASP.NET Web Forms applications to Blazor Server using Blazor patterns. T
 
 This skill covers end-to-end migration of Web Forms pages to Blazor components — replacing `asp:` server controls with HTML elements and Blazor directives, migrating code-behind lifecycles to component lifecycles, and converting master pages to layouts.
 
+Apply this skill only on tasks that convert Web Forms pages, including setting up the project they go into. Other tasks (SDK-style or TFM conversion, class libraries, MVC / Web API controllers) do not use it. Under the UI Target upgrade option, "In-place rewrite" still means a new project and never converts the Web Forms project: use side-by-side setup in Step 1 only when the task's target project does not exist yet, and otherwise put the pages into that project. Either way, Step 5 copies the files as in its side-by-side branch and leaves the Web Forms files in place.
+
+Under the upgrade options, these rules also apply:
+
+- **Entity Framework** is **Keep EF6**: skip every EF Core step here and in `managing-blazor-server-data-access`: the EF Core packages and provider, the EF Core migration, and `AddDbContextFactory` with its check. Keep the EF6 `DbContext` and register a small factory of your own that creates a new one with the connection string from configuration, since EF6 cannot read `Web.config` on .NET. Use it wherever those steps use `IDbContextFactory`: one context per operation, never one per circuit. The Session and configuration steps still apply.
+- **Project Approach** is **Side-by-side** and the Framework host signs users in with a cookie: apply the deployment-model gate in `migrating-mvc-authentication` before any `managing-blazor-server-authentication` step, also when no **Cross-App Cookie Authentication** value was confirmed. Unless that gate lifts, the Blazor host issues no sign-in cookie of its own (no Identity cookie either) and sign-in pages stay on the Framework host.
+- **Project Approach** is **Side-by-side** and the Blazor host uses remote authentication (`AddAuthenticationClient`, as when **Cross-App Cookie Authentication** is **Remote Authentication**): make it the default scheme with `AddAuthenticationClient(isDefaultScheme: true)`, and add `.ShortCircuit()` to the catch-all `MapForwarder` route so forwarded requests skip authentication and are not authenticated twice. Change the host's `Program.cs` even when the scaffold generated `isDefaultScheme: false` and says to name the scheme on each endpoint: plain `[Authorize]`, `<AuthorizeView>` and the circuit's authentication state read only the default scheme, so without it protected pages return 500 and every user looks signed out.
 ## Related Skills
 
 **Reference guide for conditional/alternative approaches.** These skills address specific migration scenarios you may encounter based on your project's data access patterns, authentication system, and technology stack. The workflow steps below contain explicit instructions on when to invoke each skill.
@@ -58,7 +65,7 @@ Inspect the workspace and user intent to determine the migration approach automa
 
 **Check for explicit user instruction:**
 - If user explicitly requested creating a new Blazor project → use **side-by-side migration**
-- If user explicitly requested converting the project in place → use **in-place migration**
+- If user explicitly requested converting the project in place → use **in-place migration** (not the UI Target option's In-place rewrite; see Overview)
 - If user requested moving/migrating specific pages without mentioning a new project → check workspace context (next)
 
 **If user intent is unclear, check workspace:**
@@ -71,6 +78,7 @@ Inspect the workspace and user intent to determine the migration approach automa
 **For side-by-side migration:**
 ```bash
 dotnet new blazor -n MyBlazorApp --interactivity Server
+dotnet sln add MyBlazorApp/MyBlazorApp.csproj
 ```
 
 **For in-place migration:**
@@ -109,7 +117,7 @@ dotnet add package Microsoft.EntityFrameworkCore.Tools
 
 ## Step 2: Migrate Static Assets to wwwroot
 
-**Execute the `migrating-mvc-static-files` skill** to migrate Content/Scripts/Images to wwwroot. Complete all steps in that skill, then return here for Blazor-specific additions. That skill handles:
+**Execute the `migrating-mvc-static-files` skill** to migrate Content/Scripts/Images to wwwroot. Complete all steps in that skill, then return here for Blazor-specific additions. When the pages go into a project other than the Web Forms project (side-by-side, or under the UI Target option), the Web Forms project must keep running: copy the files instead of moving them, change references only in the new project, and skip that skill's Step 7. That skill handles:
 - Content/Scripts/Images folders to wwwroot/css/js/images migration
 - wwwroot directory structure creation
 - UseStaticFiles middleware configuration
@@ -346,6 +354,19 @@ protected void Page_Load(object sender, EventArgs e) { }
 // After
 protected override async Task OnInitializedAsync() { }
 ```
+
+---
+
+## Decomposition Rules
+
+*(Read by the task-breaker when this skill is attached to a task being decomposed. Keep this
+exact heading — both `task-breaker` and `task-executor` scan for it.)*
+
+**Restate the pin on every page subtask.** Pins do not propagate from a parent to its
+subtasks. When breaking down a task that carries `#skill:migrating-webforms-to-blazor-server`,
+copy that pin verbatim into the description of every subtask that converts `.aspx`, `.ascx` or
+`.master` files or sets up the project they go into. Subtasks for MVC / Web API controllers
+carry `#skill:migrating-aspnet-framework-to-core` instead.
 
 ---
 

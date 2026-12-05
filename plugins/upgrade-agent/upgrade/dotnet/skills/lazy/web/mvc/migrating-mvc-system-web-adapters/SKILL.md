@@ -34,6 +34,8 @@ This skill is loaded as standing context for all tasks in the migrate phase when
 
 **Core rule:** Always defer, never improvise — if a shim exists for a pattern, use the shim during scaffold and migrate phases. Only migrate directly when no shim is available (see "No Shim Available" column in the surface tables below).
 
+**Web Forms pages:** for pages being rewritten to Blazor Server, apply only the steps that share sign-in between the two hosts; page code follows the UI Target skill, not these shims. That skill moves Session into circuit or database state, which never reads the Framework Session. The session client serves the whole host, so only when no other code in the new host (such as migrated MVC or Web API controllers) reads Session through the shims does Step 3 leave `.AddSessionClient()` out of the block it writes (and out of a scaffolded `Program.cs`), with no `AddSessionServer()` on the Framework host; otherwise keep both. For any other UI Target, the shims apply to page code as they do to MVC code.
+
 ## Workflow — Migrate Phase
 
 Track progress when setting up adapters:
@@ -79,15 +81,24 @@ For true side-by-side migration where the Framework app and Core app run simulta
 Which client registrations to write depends on the confirmed **Cross-App Cookie Authentication**
 value. Write one of the two blocks below, not both.
 
+A Framework host on Windows authentication (`<authentication mode="Windows">`) that does not
+itself sign users in with a cookie is treated as **No cookie sign-in** on a host without a
+custom identity provider in every rule below, whatever that option says and including when no
+value was confirmed: one value covers the whole solution, so it may come from another web
+project, and Windows authentication alone never triggers the option. A Windows host that also
+signs users in with a cookie follows the option like any other host. Remote authentication does not support
+Windows authentication, so the Core host signs users in with Negotiate
+(`migrating-mvc-authentication` Step 2B).
+
 Before either, check the floor: the Framework-side package below requires .NET Framework 4.7.2
 or later. If the Framework host is below that and can be retargeted, retargeting it is a
 prerequisite of this step — except under confirmed **Shared Cookie (Data Protection interop)**,
-where identity does not depend on this step at all. There, retarget only if the migration
+or **No cookie sign-in** on a host without a custom identity provider, where identity does not depend on this step at all. There, retarget only if the migration
 actually needs cross-host session, and otherwise leave the host where it is rather than moving
 it for a package it will never use.
 
 Whenever the host ends this check still below the floor — pinned there by a dependency that
-cannot move, or deliberately left there under Shared Cookie — the remote app connection is
+cannot move, or deliberately left there under either of those values — the remote app connection is
 unavailable in **both** forms, remote authentication and remote session alike. Do not emit
 wiring the host cannot restore, and do not write either block below. What that costs depends on
 which mechanism is in play, so do not treat it as one outcome:
@@ -98,6 +109,9 @@ which mechanism is in play, so do not treat it as one outcome:
   shared *session* is lost. Do not block on this: continue without the remote app connection,
   treat cross-host session state as unavailable, migrate the routes that do not depend on it,
   and report the ones that do.
+- **Confirmed No cookie sign-in, on a host without a custom identity provider** — there is no
+  identity to carry (a Windows-authentication host's Core side uses Negotiate), so only shared
+  *session* is lost, as above. A host with a custom identity provider falls under **Otherwise**.
 - **Otherwise** — remote authentication was the only thing that was going to give the Core host
   identity, and the side-by-side gate in `migrating-mvc-authentication` also forbids giving that
   host its own cookie scheme. Continuing silently would leave authenticated Core routes with no
@@ -115,7 +129,15 @@ do not try to resolve it:
 
 - **Confirmed Remote Authentication** → first block.
 - **Confirmed Shared Cookie (Data Protection interop)** → second block.
-- **No confirmed value** → first block, whatever the reason for the absence. Remote
+- **Confirmed No cookie sign-in** → first block when the Framework host uses a custom identity
+  provider, since remote authentication still carries that identity; otherwise the second
+  block: the user ruled cookie sign-in out, so there is no identity to carry across. A host on
+  Windows authentication also takes the second block, because remote authentication does not
+  support Windows authentication; the Core host signs users in with Negotiate instead
+  (`migrating-mvc-authentication` Step 2B).
+- **No confirmed value** → first block, whatever the reason for the absence (except a host on
+  Windows authentication with no cookie sign-in of its own, which takes the second block, as
+  above). Remote
   authentication with shared session is what a side-by-side migration got before this option
   existed, so it is the behavior absence maps to. Do not infer a session reset from silence,
   and do not read one out of the task's risk narrative either — prose written for a human
@@ -147,7 +169,7 @@ builder.Services.AddSystemWebAdapters()
     .AddSessionClient();
 ```
 
-Omit the authentication client only when **Shared Cookie (Data Protection interop)** is confirmed. That mechanism already authenticates each request, so a remote authentication client would authenticate every request a second time and can produce a redirect loop behind the reverse proxy. Shared session is a separate concern and stays:
+Omit the authentication client only when **Shared Cookie (Data Protection interop)** is confirmed, or **No cookie sign-in** is confirmed on a host without a custom identity provider (Windows authentication included: the Core host uses Negotiate). Shared Cookie already authenticates each request, so a remote authentication client would authenticate every request a second time and can produce a redirect loop behind the reverse proxy. Shared session is a separate concern and stays:
 
 ```csharp
 builder.Services.AddSystemWebAdapters()
@@ -217,7 +239,7 @@ builder.Services.AddSession();
 
 Existing `Session["key"]` access continues to function through the shim. Complex objects still require serialization — the shim does not add automatic serialization.
 
-For side-by-side deployments, use `AddSessionClient()` / `AddSessionServer()` instead of `AddWrappedAspNetCoreSession()` to share session between Framework and Core apps — but only where Step 3 actually wired the remote app connection. Decide that from the code Step 3 left behind, not from recollection: register these only when the Core host has an `AddRemoteAppClient(...)` **and** the Framework host has the matching remote app server registration. If either is missing, do not register them — the wiring would have no working remote app behind it. That is the case whenever Step 3 ended with the Framework host below .NET Framework 4.7.2, whether it was pinned there or deliberately left there under confirmed **Shared Cookie (Data Protection interop)**. Keep the routes that depend on cross-host session on the Framework host and report them, exactly as Step 3 directs.
+For side-by-side deployments, use `AddSessionClient()` / `AddSessionServer()` instead of `AddWrappedAspNetCoreSession()` to share session between Framework and Core apps — but only where Step 3 actually wired the remote app connection. Decide that from the code Step 3 left behind, not from recollection: register these only when the Core host has an `AddRemoteAppClient(...)` **and** the Framework host has the matching remote app server registration. If either is missing, do not register them — the wiring would have no working remote app behind it. That is the case whenever Step 3 ended with the Framework host below .NET Framework 4.7.2, whether it was pinned there or deliberately left there under a value where identity does not depend on the remote app. Keep the routes that depend on cross-host session on the Framework host and report them, exactly as Step 3 directs.
 
 ### Step 7: Request and Response Surface Shims
 
@@ -313,7 +335,7 @@ Search for all deferred work: `grep -r "adapter-cleanup" --include="*.cs"`
 
 - `Microsoft.AspNetCore.SystemWebAdapters` package installed
 - `AddSystemWebAdapters()` and `UseSystemWebAdapters()` registered in `Program.cs`
-- Remote app configured if side-by-side deployment is used — or, when the Framework host ends Step 3 still below .NET Framework 4.7.2 (pinned there, or deliberately left there under confirmed **Shared Cookie (Data Protection interop)**), its unavailability recorded and cross-host session treated as lost under **Shared Cookie (Data Protection interop)**, and reported as a blocking conflict under any other mechanism
+- Remote app configured if side-by-side deployment is used — or, when the Framework host ends Step 3 still below .NET Framework 4.7.2 (pinned there, or deliberately left there), its unavailability recorded and handled as Step 3's below-floor outcomes direct: cross-host session treated as lost where identity does not depend on the remote app (confirmed **Shared Cookie (Data Protection interop)**, or **No cookie sign-in** on a host without a custom identity provider, Windows authentication included), and reported as a blocking conflict otherwise
 - All shim-eligible patterns deferred with `TODO: adapter-cleanup` comments
 - All non-shimmed patterns (InputStream, End, AddHeader, IHttpHandler) migrated directly
 - Project builds and runs against ASP.NET Core

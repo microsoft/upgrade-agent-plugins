@@ -77,10 +77,10 @@ Add these packages to the Framework host only. Match the project's existing pack
 <PackageReference Include="Microsoft.AspNetCore.DataProtection.Extensions" Version="2.3.10" />
 <PackageReference Include="Microsoft.Owin.Host.SystemWeb" Version="4.2.2" />
 <PackageReference Include="Microsoft.Owin.Security.Interop" Version="2.3.11" />
-<PackageReference Include="System.Security.Cryptography.Xml" Version="10.0.11" />
+<PackageReference Include="System.Security.Cryptography.Xml" Version="10.0.15" />
 ```
 
-`Microsoft.AspNetCore.DataProtection` 2.3.9 declares `System.Security.Cryptography.Xml` 8.0.2, which has known high-severity vulnerabilities. Override that transitive minimum with a currently supported secure version compatible with the Framework target; 10.0.11 supports .NET Framework 4.6.2 and later. Run NuGet vulnerability auditing when implementing the skill rather than copying these versions without rechecking. Use the ASP.NET Core host's current Data Protection packages. The hosts share the persisted key-ring format, not package versions.
+`Microsoft.AspNetCore.DataProtection` 2.3.9 declares `System.Security.Cryptography.Xml` 8.0.2, which has known high-severity vulnerabilities. Override that transitive minimum with a currently supported secure version compatible with the Framework target; 10.0.15 supports .NET Framework 4.6.2 and later. Run NuGet vulnerability auditing when implementing the skill rather than copying these versions without rechecking. Use the ASP.NET Core host's current Data Protection packages. The hosts share the persisted key-ring format, not package versions.
 
 Choose storage and key encryption together:
 

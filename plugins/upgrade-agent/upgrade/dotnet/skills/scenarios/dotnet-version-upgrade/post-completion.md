@@ -104,6 +104,20 @@ project files (fallback check only).
 
 ---
 
+## Candidate 5: Move held packages to a supported version (emoji: ⚠️)
+
+**Check:** `Upgrade Options > Compatibility > Package Family Versions` in `scenario-instructions.md`
+is **Keep every package**, and its stored support status says the held major version is out of
+support. Otherwise skip.
+
+- **Title:** Move {family} to a supported version
+- **Description:** {family} stayed on {major}.x, out of support since {date}, because
+  {blocking packages} has no release for the newer version. Move it when that package ships one,
+  or replace that package.
+- **CTA:** Would you like me to check whether {blocking packages} now supports the newer version?
+
+---
+
 ## What NOT to suggest
 
-Do not suggest other signals from `assessment.md` (Newtonsoft.Json, WCF, ADO.NET, OWIN, etc.) — these should have been addressed during the upgrade tasks. Only suggest Aspire, EF6, WinForms, and ARM64 migration as described above.
+Do not suggest other signals from `assessment.md` (Newtonsoft.Json, WCF, ADO.NET, OWIN, etc.) — these should have been addressed during the upgrade tasks. Only suggest Aspire, EF6, WinForms, ARM64 migration and held packages as described above.

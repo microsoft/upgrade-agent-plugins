@@ -11,7 +11,7 @@ to break down migration work.
 
 ### hint: web-wire-contract-preservation
 **Applies to task types**: HTTP host project conversion or retargeting, web layer migration, response serialization, OData dependency changes, traffic cutover
-**Condition**: Framework HTTP hosts, endpoints, or their response contracts move to Core, including non-OData endpoints
+**Condition**: Framework HTTP hosts, endpoints, or their response contracts move to Core, including non-OData endpoints, and the app has Web API or OData endpoints or actions returning JSON/XML (present or unknown — the planning wire-contract pin condition), or repository or user instructions require preserving a response shape or protocol. Not for other HTML-only apps
 **Recommendation**: Add `#skill:migrating-webapi-odata` to every affected child
 task; pins do not propagate from its parent. Carry the scoped gate result and
 preservation decision into each child, and run the gate before project conversion

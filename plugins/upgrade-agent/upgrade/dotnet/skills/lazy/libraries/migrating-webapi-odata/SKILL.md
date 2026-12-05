@@ -105,6 +105,32 @@ locations, unresolved questions, decision, and preservation choice as described
 in Gate Records below. An obsolete-package warning, a successful build, or owner approval to
 investigate is not a PASS.
 
+### In-place with an own-pages record
+
+When the user confirms in-place in the Upgrade Options form, `scenario-instructions.md`
+records "JSON/XML actions read only by this app's pages: {actions}". An entry
+"all JSON/XML actions in {file}" lists every JSON/XML action in that file. OData endpoints
+are never covered by the record, even when listed: they take the gate as normal. For the
+other listed actions in an in-place plan:
+
+- Consumers are known: this app's pages. Approach and host are known: in-place, with no
+  Framework host retained, so Step 1's unknown-approach STOP does not apply.
+- The pinned non-OData shape signal is absent for them; it covers externally consumed
+  endpoints only.
+- Record PASS with one obligation: each listed action keeps its JSON shape (property names
+  and casing, date format), or the page script that reads it is updated in the same task.
+- Verify the listed actions against the response baseline captured before conversion, not
+  Step 4's dual-host comparison (in-place leaves no original endpoint running): each either
+  matches the baseline, or differs and its updated page script was checked in the same task.
+  Record which, per action.
+
+Atom formatters, a custom OData serializer, or an explicit repository hint still STOP.
+Evidence of an outside caller for a listed action (API documentation, contract tests,
+client code, a preservation note) contradicts the record: STOP, show what was found, and
+ask again through the replanning path in Step 3. The record never outweighs a present
+signal. A pre-written in-place value without the record (CI) is not a confirmation; the
+gate runs as if no record existed.
+
 ## Gate Records
 
 In a managed task, write the inventory and per-scope evidence under
@@ -121,7 +147,8 @@ link that record when a managed scenario is later created.
 
 On resume, read these records first; reuse still-current evidence and the
 recorded owner decision. Re-evaluate only changed or unresolved scope, and ask
-again only when the required decision changes or was never recorded.
+again only when the required decision changes, was never recorded, or present
+evidence contradicts it.
 
 ## Step 3: Preserve or Migrate
 
@@ -167,6 +194,7 @@ semantic JSON/XML bodies: names, types, namespaces, meaningful element order,
 metadata, paging links, errors, and supported query/batch behavior. Document
 any normalization for nondeterministic values; never normalize away shape drift.
 Do not replay mutating requests against live state without side-effect isolation.
+Actions in an own-pages record are verified as that section says instead.
 
 Dual-host response conformance complements this pre-migration gate: it catches
 shape drift the inventory misses, but cannot waive a STOP or make OData v4

@@ -17,23 +17,43 @@
 - No DI container detected (using `new`, service locator, or static factories)
 - Already using `Microsoft.Extensions.DependencyInjection`
 - Container is only used for a small number of registrations with no
-  container-specific features (decorators, named registrations, modules, etc.)
+  container-specific features (decorators, named registrations, lifetime scopes, etc.)
 
 **Default logic**:
-- Recommend **Migrate to Built-in DI** by default — .NET Core's built-in DI is
-  the standard, and most containers can be replaced without major effort. Migrating
-  removes a dependency and aligns with the framework's native patterns.
-- Recommend **Keep Existing** only if:
-  - Heavy use of container-specific features detected that have no built-in equivalent:
-    - Autofac modules (`IModule` implementations)
-    - Named/keyed registrations (note: .NET 8+ supports keyed services natively)
-    - Decorators
-    - Property injection across many types
-    - Child/nested lifetime scopes
-  - AND team has explicitly confirmed significant container investment
+- Recommend **Keep Existing** when the container's own features are used heavily, any of:
+  - Decorators
+  - Child/nested lifetime scopes
+  - More than 10 keyed or named registrations
+  - Property injection into more than 10 types, not counting Web Forms pages and user
+    controls: the framework creates those, so the container can only fill their
+    properties, and after the upgrade they take services through `@inject` or the
+    constructor either way
+
+  Moving these rewrites the service wiring, which reaching the target does not need. A
+  container module (Autofac `Module`, `RegisterModule`) only groups registrations and is
+  not heavy use by itself; count only the features above that its registrations use.
+  Evidence: the assessment does not flag container APIs, so run one text search of the
+  solution's source for `RegisterDecorator`, `RegisterGenericDecorator`, `BeginLifetimeScope`,
+  `.Keyed<`, `.Keyed(`, `.Named<`, `.Named(` and `PropertiesAutowired` (Autofac; for another
+  container, its equivalents, e.g. StructureMap `DecorateAllWith` and `GetNestedContainer`,
+  Unity `CreateChildContainer`, Ninject `[Inject]` properties; when its equivalents are not
+  known, the counts are unknown), reading only `.cs`/`.vb` files, skipping `bin`, `obj`, `packages` and
+  `node_modules`, and returning per-file counts of matching lines, not the lines. Only when it finds
+  `PropertiesAutowired`, or 1 to 10 keyed or named lines, run one more search of the same
+  files for the matched terms that, unlike other planning searches, returns the matching
+  lines with the two lines before each: one line can register a whole assembly. A scan of controllers
+  (`RegisterControllers`, `RegisterApiControllers`) does not count, since each controller is
+  ported anyway; any other assembly scan (`RegisterAssemblyTypes` and the like), a keyed,
+  named or property-injection registration inside a loop, or a match whose registration call
+  is not in view, makes
+  that count unknown, which recommends **Keep Existing** with a rationale saying the
+  registrations or injected types were not counted.
+- Otherwise recommend **Migrate to Built-in DI** — .NET Core's built-in DI is the
+  standard, and a container used for plain registrations is replaced without major
+  effort, removing a dependency.
 
 **Options**:
-- **Migrate to Built-in DI Container** *(default when applicable)* — migrates to
+- **Migrate to Built-in DI Container** *(default without heavy container use)* — migrates to
   `Microsoft.Extensions.DependencyInjection`. Standard for .NET Core. Seamless
   framework integration.
 - **Keep Existing IoC Container** — retains current container with adapter package

@@ -409,14 +409,16 @@ pipeline, not just standalone serializers or controller return objects. Include
 unannotated and explicitly named properties, nested models, dictionary keys,
 and each custom/per-action policy from the baseline. Assert exact property names
 without case-insensitive comparison or normalization. If contract evidence is
-missing or comparison fails, do not claim compatibility or move traffic.
+missing or comparison fails, do not claim compatibility or move traffic. Actions in an
+in-place own-pages record (`migrating-webapi-odata`) may differ from the baseline when the
+page script that reads them was updated and checked in the same task; record which.
 
 ## Success Criteria
 
 - Built-in formatters configured explicitly (XML opt-in, 406 behavior set)
 - Custom `MediaTypeFormatter` subclasses converted to `OutputFormatter`/`InputFormatter`
 - Serialization configured via `AddJsonOptions()` or `AddNewtonsoftJson()`
-- Effective source naming policy preserved, including implicit defaults; response-pipeline comparisons match the baseline
+- Effective source naming policy preserved, including implicit defaults; response-pipeline comparisons match the baseline (own-pages exception above)
 - Newtonsoft attributes replaced with System.Text.Json equivalents (if using Option A)
 - Formatter registration moved from `config.Formatters` to `MvcOptions`
 - No references to `System.Net.Http.Formatting`, `IContentNegotiator`, or `MediaTypeMapping`
