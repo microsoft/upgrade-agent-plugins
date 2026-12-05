@@ -40,6 +40,11 @@ in plain language: "migrating controllers", "setting up configuration", etc.
 
 Determine mode from `scenario-instructions.md` (Upgrade Options > Project Approach) before proceeding.
 
+**Existing target project (in-place).** When `task.md` names an existing ASP.NET Core project
+as the target (an in-place mixed MVC and Web Forms project, whose UI task already built it),
+skip Project File and SDK and Entry Point and Host. Run the other steps, wire gate and
+baseline included, into that project, and never convert or modify the source project.
+
 ---
 
 ## Wire-Contract Gate

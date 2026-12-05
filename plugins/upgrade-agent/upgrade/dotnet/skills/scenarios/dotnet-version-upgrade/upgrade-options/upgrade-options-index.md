@@ -19,8 +19,10 @@ and recognized values. Only load the files whose trigger condition is met.
 |--------|----------|------|-------------|
 | Upgrade Strategy | Strategy | [strategy.md](strategy.md) | Yes — `Strategy Interaction`, `What is NOT configurable` |
 | Project Approach | Project Structure | [project-approach.md](project-approach.md) | Yes — `Strategy Interaction` |
+| UI Target | Project Structure | [ui-target.md](ui-target.md) | Yes — `Task Shape` |
 | Package Management | Project Structure | [package-management.md](package-management.md) | Yes — `What is NOT configurable` |
-| Unsupported Packages | Compatibility | [unsupported-packages.md](unsupported-packages.md) | Yes — `What is NOT configurable` |
+| Unsupported Packages | Compatibility | [unsupported-packages.md](unsupported-packages.md) | Yes — `What is NOT configurable`, `Package groups` |
+| Package Family Versions | Compatibility | [package-family-versions.md](package-family-versions.md) | Yes — `What is NOT configurable` |
 | Unsupported API Handling | Compatibility | [unsupported-api-handling.md](unsupported-api-handling.md) | Yes — `What is NOT configurable` |
 | Windows Native APIs | Compatibility | [windows-native-apis.md](windows-native-apis.md) | No |
 | System.Web Adapters | Compatibility | [system-web-adapters.md](system-web-adapters.md) | No |
@@ -60,6 +62,8 @@ Load options as follows:
 - **Upgrade Strategy**: always load.
 - **Test Coverage**: load whenever the assessment recommends Test Coverage, including for a Simple
   upgrade.
+- **Package Family Versions**: load whenever `assessment.md` reports **Held package versions**,
+  including for a Simple upgrade.
 - **All other options**: load only for a Complex upgrade when their trigger condition is met (see planning.md).
 
 Triggers describe **what** makes an option relevant. The “Likely source” column
@@ -73,12 +77,14 @@ surfaced.
 | Always | Every upgrade needs a strategy | — | [strategy.md](strategy.md) |
 | Test Coverage recommended | Assessment recommends Test Coverage for at least one project | Assessment | [test-coverage.md](test-coverage.md) |
 | .NET Framework project | Any project targets .NET Framework | Assessment, project files | [project-approach.md](project-approach.md) |
+| Web Forms pages | The web-stack trait shows Web Forms in a .NET Framework web project | Assessment, project files | [ui-target.md](ui-target.md) |
 | Multiple projects without CPM | ≥ 2 projects and no centralized package management | Assessment, repo structure | [package-management.md](package-management.md) |
 | Incompatible packages | Packages with no compatible version for the target TFM | Assessment | [unsupported-packages.md](unsupported-packages.md) |
+| Held package versions | A package family is suggested below the target framework's major version | `assessment.md` | [package-family-versions.md](package-family-versions.md) |
 | Breaking API changes | APIs removed or changed in the target TFM (binary or source incompatible) | Assessment | [unsupported-api-handling.md](unsupported-api-handling.md) |
 | Windows-specific APIs | P/Invoke, Registry, System.Drawing, Win32 API usage | Assessment, code | [windows-native-apis.md](windows-native-apis.md) |
 | System.Web / ASP.NET Framework | System.Web references, ASP.NET MVC or WebAPI on .NET Framework | Assessment, project files | [system-web-adapters.md](system-web-adapters.md) |
-| Cookie-authenticated Framework web app | A .NET Framework web project authenticates browser requests with a cookie — Forms authentication, OWIN/Katana cookie middleware, ASP.NET Identity sign-in, or a `machineKey`-protected authentication cookie. A `machineKey` entry alone is not enough; it commonly protects only ViewState | Assessment, project files, config, user input | [cross-app-cookie-auth.md](cross-app-cookie-auth.md) |
+| Cookie-authenticated Framework web app | The sign-in trait shows cookie sign-in, or leaves it unknown on a hint — Forms authentication, OWIN/Katana cookie middleware, ASP.NET Identity sign-in, or a `machineKey`-protected authentication cookie. A `machineKey` entry alone is not enough; it commonly protects only ViewState | Assessment, project files, config, user input | [cross-app-cookie-auth.md](cross-app-cookie-auth.md) |
 | Complex configuration | Custom config sections, transforms, encrypted settings, high key count | Project files, user input | [configuration-migration.md](configuration-migration.md) |
 | Third-party logging | log4net, NLog, ELMAH, Common.Logging in use | Assessment, project files, user input | [logging-framework.md](logging-framework.md) |
 | Third-party DI container | Autofac, Unity, Ninject, Castle Windsor, StructureMap, SimpleInjector in use | Assessment, project files, user input | [dependency-injection.md](dependency-injection.md) |
@@ -142,10 +148,19 @@ Rules:
 - `selected` must exactly match one of the `choices[].value` entries
 - `rationale` is **required** on every option, no exceptions — in text-based hosts
   it is the only explanation the user sees. One sentence citing a specific
-  assessment finding. Never omit it, never leave it empty, and never fold it into
+  assessment finding — the usage trait and its count where one applies (e.g. "12 keyed
+  registrations: over the Keep Existing threshold"); an unknown trait is
+  named as unknown. It supports the `selected` value: for a default-derived selection, when the
+  finding argues for another choice, re-apply the option's default logic instead of showing the
+  contradiction. A user-stated preference stays selected; its rationale names the preference
+  and, in the same sentence, any finding that points elsewhere (e.g. "Your stated preference;
+  6 controllers, ~3.3k lines would also fit in-place"). Only
+  Project Approach may add up to two more sentences, and a user-named UI Target carries its full
+  warning; either one, when present, also opens `assessmentSummary`, as their files
+  describe. Never omit the rationale, never leave it empty, and never fold it into
   the `selected` value
 - Every choice needs a short single-sentence `description`, taken from the option
-  file's **Options** section (not the full paragraph)
+  file's **Options** section (not the full paragraph), saying what the choice adds or costs
 - Sections appear in this order, omitting any with no applicable options:
   Strategy, Project Structure, Compatibility, Modernization, Reliability
 - Strategy is always present and always first
@@ -175,15 +190,18 @@ Worked example — follow this layout exactly:
 **Upgrade Options** — Contoso.sln
 
 **Strategy**
-- **Upgrade Strategy**: Bottom-Up — Multiple Framework projects require dependency-ordered migration.
+- **Upgrade Strategy**: Bottom-Up — 4 Framework projects with a library feeding the web app require dependency-ordered migration.
   - Alternative — Top-Down: Start at entry-point projects and migrate their dependencies as needed.
 
 **Project Structure**
-- **Web Projects**: Side-by-side — Keeps the high-risk web app available during incremental migration.
-  - Alternative — In-place rewrite: Replace the Framework web project entirely in one pass.
-- **Class Libraries**: Multi-targeting — Supports Framework and Core consumers during transition.
-  - Alternative — In-place: Replace the TFM directly, requiring consumers to migrate first.
-  - Alternative — Duplicate project: Keep a parallel Core project beside the Framework one.
+- **Web Projects**: Side-by-side — Side-by-side is the default for .NET Framework web apps: the old app keeps running while pages move over, and each stage can ship. This app is small (6 controllers, ~3.3k lines), so In-place is also a reasonable choice.
+  - Alternative — In-place rewrite: The upgraded app can be released only after all pages are converted.
+- **Class Libraries**: Multi-targeting — The web project runs side-by-side, so its libraries serve both apps.
+  - Alternative — In-place: Replace the target framework directly; every consumer must migrate first.
+
+**Compatibility**
+- **Unsupported Packages**: Resolve Inline — 7 packages: 3 go with the OWIN host, 2 covered by other options, 2 unknown, both in the web project.
+  - Alternative — Defer Resolution: Stub each missing type so the project builds, then replace it in a later task.
 
 **Modernization**
 - **Logging**: Microsoft.Extensions.Logging — log4net has no supported .NET 10 package in this solution.
@@ -263,11 +281,13 @@ from here.
 
 ### Project Structure
 - Project Approach: {selected value}
+- UI Target: {selected value, only if applicable}
 - Package Management: {selected value, only if applicable}
 
 ### Compatibility
 [one line per applicable option only]
-- Unsupported Packages: {selected value} ({N} incompatible packages)
+- Unsupported Packages: {selected value} ({N} packages, the total of its rationale's group counts)
+- Package Family Versions: {selected value} ({family} {major}.x, held by {blocking packages}; {support status})
 - Unsupported API Handling: {selected value}
 - Windows Native APIs: {selected value}
 - System.Web Adapters: {selected value}

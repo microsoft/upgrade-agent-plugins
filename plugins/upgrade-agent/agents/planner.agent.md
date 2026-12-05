@@ -64,7 +64,9 @@ You cannot run the confirmation (you never talk to the user), so **split at the 
    (e.g. the dispatch includes confirmed selections while no `plan.md` exists yet). Record
    the confirmed values as the scenario instructs (typically to `scenario-instructions.md`),
    do **not** re-run the gate, and generate the plan + task list from the confirmed values.
-   Return `STATUS: ready`.
+   Return `STATUS: ready`. Exception: when the scenario's re-entry rule asks for one
+   follow-up confirmation of values the confirmed choice changed, return
+   `STATUS: needs_confirmation` with only those; the next re-dispatch is final.
 
 If the scenario defines no planning gate, skip all of this and return `STATUS: ready` on the
 first dispatch.
@@ -102,7 +104,7 @@ root folder.
    scenario defines (evaluate the decision, write the pre-plan artifact) and then STOP,
    returning `STATUS: needs_confirmation`. Do not continue to steps 5–7. If there is no gate,
    or the gate is already resolved (the Orchestrator re-dispatched you with confirmed
-   values), continue.
+   values), continue — apart from the follow-up exception in **Planning gate** step 2.
 5. **Follow the scenario's planning instructions** to produce the plan — including any
    strategy or option selection the scenario defines, honoring user preferences already
    recorded in `scenario-instructions.md`. They define **what** to plan; the **plan.md
@@ -251,6 +253,8 @@ matching payload.
   gate instructions specify (e.g. an options JSON). Include it inline so the Orchestrator
   does not have to re-derive it.
 - **Artifact path** — the pre-plan artifact you wrote (e.g. the options file).
+- **Carry-forward lines** — any the scenario's gate instructions define, so the re-dispatch
+  reuses those findings instead of re-deriving them.
 - Nothing else — do NOT include a task list; the plan does not exist yet.
 
 ### `STATUS: ready` (plan generated)

@@ -34,7 +34,8 @@ behavioral differences, or needs architectural decisions (e.g., replacing
   changes are minor and few
 - Recommend **Defer Complex Changes** only if:
   - Many (>5) complex API changes across multiple projects, AND
-  - Bottom-up strategy selected (per-tier buildability matters)
+  - Bottom-up strategy selected, and some of them sit in a project other projects depend
+    on (that tier must build before the next starts)
 
 **Options**:
 - **Fix Inline** *(default)* — resolve every API change in the same task, including

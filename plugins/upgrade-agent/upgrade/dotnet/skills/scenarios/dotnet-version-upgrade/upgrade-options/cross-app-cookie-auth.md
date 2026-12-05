@@ -13,17 +13,16 @@
   and Core hosts must run at the same time for there to be anything to share
 
 Project Approach is resolved in this same Step 1.5 pass, so read its **selected or
-recommended** value, not a confirmed one. If the cross-option coherence check later moves
-Project Approach to **In-place rewrite**, this option stops being applicable and drops out
-of the payload entirely.
+recommended** value, not a confirmed one. If the user switches Project Approach to
+**In-place rewrite**, the planning Project Approach change check drops this option.
 
-Where Project Approach produced no value at all for the project, fall back to whether the
-migration will actually run both hosts concurrently. `project-approach.md` sections cover
-MVC/WebAPI web projects and class libraries, so a Web Forms project — the live case, since a
-Web Forms to Blazor Server migration is planned side-by-side and is exactly the shape that
-needs a shared cookie — may never receive a value. Treat a missing Project Approach as
-non-blocking in that situation rather than as a reason to drop this option; a project type the
-approach option does not classify has not chosen In-place rewrite.
+When cookie sign-in is only hinted (the sign-in trait in
+[framework-traits.md](../planning-rules/framework-traits.md) is unknown), treat this option as
+applicable; its rationale says cookie sign-in was not confirmed and offers **No cookie
+sign-in** for an app that does not use one. That value is recorded for the whole solution, so
+offer it only when no applicable web project has cookie sign-in present; one confirmed cookie
+host rules it out for all. Step 3 of **Default logic** still applies: when
+no sharing value is available, the option is omitted, hinted or not.
 
 **Not applicable when**:
 - The web project's Project Approach is **In-place rewrite** — one host serves traffic, so
@@ -35,7 +34,7 @@ approach option does not classify has not chosen In-place rewrite.
   a cookie
 - All web projects already target modern .NET
 - The team accepts a **session reset** — every signed-in user signs in again at cutover.
-  No interop mechanism is needed and neither choice below applies
+  No interop mechanism is needed and no choice below applies
 - Neither mechanism is available for the solution — see **Default logic** step 3. The
   migration can still proceed, but with a session reset at the host boundary, which is
   carried as a task risk rather than as an option
@@ -59,7 +58,7 @@ them. Never recommend a value the solution cannot restore.
    project. A solution pairing a net48 Forms host with a Katana host pinned at net462 has
    neither value available: Forms rules out Shared Cookie for the first, and the pin rules out
    Remote Authentication for the second.
-3. **If neither value survives, the option is not applicable — omit it from the confirmation
+3. **If neither sharing value survives, the option is not applicable — omit it from the confirmation
    payload rather than recording a value.** `selected` has to match one of the declared
    choices, so "neither" cannot be represented in the payload; do not invent a value and do
    not record one the host cannot run. Follow the index rule for non-applicable options
@@ -110,6 +109,13 @@ out at once), so it is selected deliberately, never inferred.
   lifetime has to elapse under monitoring before authenticated Core routes open, and the
   legacy reader is retired later still. Those steps need deployments and production
   telemetry, so they land on the team rather than the agent.
+- **No cookie sign-in** — offered only when cookie sign-in is hinted, never alone and never as
+  the default, and never when any applicable web project has cookie sign-in present; picking
+  it records that no Framework host signs users in with a cookie, so no cookie-sharing setup
+  runs. It rules out cookies only: a host on a custom identity provider still gets remote
+  authentication. A host on Windows authentication does not, because remote authentication
+  does not support Windows authentication; the Core host signs users in with Windows
+  authentication itself (Negotiate, `migrating-mvc-authentication` Step 2B).
 
 **Shared Cookie availability**: **Shared Cookie (Data Protection interop)** is a
 Katana/OWIN mechanism. It is available only when all of the following hold — with the
@@ -166,8 +172,9 @@ outcome in **Default logic** step 3. Do not offer Shared Cookie to them.
   APIs**. Shared Cookie is only ever selected on an explicit request, so flipping it away
   discards a decision the user made deliberately.
 - **Project Approach**: applicability depends on the web project's Project Approach value
-  being **Side-by-side**. If the coherence check moves it to **In-place rewrite**, remove
-  this option from the payload rather than leaving a selection the user cannot act on.
+  being **Side-by-side**, the default for every web project with pages or controllers. If
+  the user switches it to **In-place rewrite**, the planning Project Approach change check
+  drops this option rather than leaving a selection the user cannot act on.
 - **How each choice is delivered**: Remote Authentication does not technically require the
   System.Web Adapters shim overlay — the remote-app packages are separable from the
   compatibility shims. But in this product its guidance ships only inside
@@ -229,5 +236,5 @@ whole shim overlay even when the user chose **Direct Migration to ASP.NET Core A
 the opposite of what they asked for. Do not add that binding back.
 
 **Affects**: authentication wiring in the scaffold and migrate tasks for side-by-side web
-projects, which identity-related routes may move and when, and whether the adapters
-remote-app wiring registers an authentication client.
+projects (no cookie sharing under **No cookie sign-in**), which identity-related routes may move and when,
+and whether the adapters remote-app wiring registers an authentication client.

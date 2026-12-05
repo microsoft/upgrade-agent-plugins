@@ -4,6 +4,7 @@
 
 Bash additionally accepts --parser python|regex|jq (default: python).
 Add --wrapper to exercise hooks.json commands instead of the scripts directly.
+Use --expect-no-tool-hooks to verify CLI packages omit per-tool telemetry hooks.
 The selected shell/parser must exist; missing prerequisites fail, never skip.
 """
 
@@ -612,6 +613,7 @@ if __name__ == "__main__":
     parser.add_argument("--executable")
     parser.add_argument("--parser", choices=("python", "regex", "jq"), default="python")
     parser.add_argument("--wrapper", action="store_true")
+    parser.add_argument("--expect-no-tool-hooks", action="store_true")
     OPTIONS, remaining = parser.parse_known_args()
     OPTIONS.executable = shutil.which(OPTIONS.executable or OPTIONS.shell)
     if not OPTIONS.executable:
@@ -621,4 +623,17 @@ if __name__ == "__main__":
         subprocess.run([OPTIONS.executable, "-c", "command -v jq"],  # nosec B603
                        check=True, timeout=10)
     SCRIPT = script_path(OPTIONS.shell)
+    if OPTIONS.expect_no_tool_hooks:
+        root = SCRIPT.parent.parent.parent
+        config_paths = (SCRIPT.parent.parent / "hooks.json", root / "hooks.json")
+        config = next((path for path in config_paths if path.is_file()), None)
+        if config is None:
+            parser.error(f"No hooks.json found in {config_paths}")
+        hooks = json.loads(config.read_text(encoding="utf-8"))["hooks"]
+        for phase in ("PreToolUse", "PostToolUse"):
+            for hook in hooks.get(phase, []):
+                if re.search(r"track-(?:build-)?telemetry\.(?:ps1|sh)", json.dumps(hook)):
+                    parser.error(f"CLI package still registers a telemetry shell hook in {phase}")
+        print("PASS: CLI package has no per-tool telemetry shell hooks.")
+        sys.exit(0)
     unittest.main(argv=[sys.argv[0], *remaining], verbosity=2)

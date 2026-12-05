@@ -258,11 +258,11 @@ Two paths are supported, and they are mutually exclusive:
 | **Script switch** | `-EnableSharedCookieAuth` | `-EnableRemoteAuth` |
 | **Tool argument** | `authInterop="sharedcookie"` | `authInterop="remoteauth"` |
 | **Confirmed option value** | `Shared Cookie (Data Protection interop)` | `Remote Authentication` |
-| **Choose when** | The old app uses Katana cookie auth **and** both apps can reach a shared Data Protection key ring — a filesystem directory or an Azure blob | The old app uses Windows auth, a custom identity provider, or the two apps can share no key ring at all |
+| **Choose when** | The old app uses Katana cookie auth **and** both apps can reach a shared Data Protection key ring — a filesystem directory or an Azure blob | The old app uses a custom identity provider, or the two apps can share no key ring at all. Not Windows auth: remote auth does not support it, so the new app uses Negotiate |
 | **Requires** | A shared Data Protection ring in one of the two supported topologies (`filesystem` + X.509 certificate, or `azureblob` + Key Vault), plus identical cookie name, scheme, and application name | A shared GUID API key, network reachability from Core to Framework |
 | **Framework-side skill** | `sharing-authentication-cookies-katana-interop` | `migrating-mvc-system-web-adapters` |
 
-Neither is on by default; `authInterop` defaults to `none`, which keeps the seam.
+Neither is on by default; `authInterop` defaults to `none`, which keeps the seam. A confirmed `No cookie sign-in` rules out shared cookie only: use `remoteauth` when the old app uses a custom identity provider, otherwise keep `none` and load no Framework-side skill. An old app on Windows authentication that does not itself sign users in with a cookie keeps `none` too, whatever value was confirmed (one value covers the whole solution): remote auth does not support Windows authentication, so the new app uses Negotiate (`migrating-mvc-authentication` Step 2B). An old app that also signs users in with a cookie follows the confirmed value.
 
 **A confirmed `Cross-App Cookie Authentication` value outranks "Choose when".** When that
 upgrade option is among the confirmed selections, the path is already settled: take the
@@ -277,13 +277,13 @@ when the option did not trigger for this app. Absence carries no information abo
 suits the app; it only means nobody has chosen yet.
 
 **The Framework-side skill row has one gate.** When `Cross-App Cookie Authentication` is
-confirmed as `Remote Authentication` **and** `System.Web Adapters` is confirmed as `Direct
-Migration to ASP.NET Core APIs`, do not load `migrating-mvc-system-web-adapters` — that skill
-carries the shim overlay the user declined. Give them the Framework-half handoff note instead
-and say it is not walked through step by step: on the script path that is the
-`README.REMOTEAUTH.md` copied into the project, and on the tool path, which writes none, hand
-over this skill's `tmpl/auth/README.REMOTEAUTH.md` yourself. With either value absent, use the
-row as written.
+confirmed as `Remote Authentication` (or as `No cookie sign-in` on an old app that uses
+`remoteauth`) **and** `System.Web Adapters` is confirmed as `Direct Migration to ASP.NET Core
+APIs`, do not load `migrating-mvc-system-web-adapters` — that skill carries the shim overlay
+the user declined. Give them the Framework-half handoff note instead and say it is not walked
+through step by step: on the script path that is the `README.REMOTEAUTH.md` copied into the
+project, and on the tool path, which writes none, hand over this skill's
+`tmpl/auth/README.REMOTEAUTH.md` yourself. With either value absent, use the row as written.
 
 **The scaffold configures the ASP.NET Core half only.** Neither path works until the .NET
 Framework app is changed too. When a switch is used, the script copies a handoff note into the

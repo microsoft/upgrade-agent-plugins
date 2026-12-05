@@ -52,7 +52,7 @@ available. Responses are capped at 20 items, so filter rather than expecting a f
 | Package risks | Security vulns, deprecated packages | Task priority |
 | Complexity indicators | LOC, project complexity ratings | Strategy selection |
 | Test Coverage recommendations | Global recommendation count and recommended project paths | Test Coverage applicability and generation scope |
-| Cookie authentication on Framework web projects | Auth signals already surfaced — `<authentication mode="Forms">` or `FormsAuthentication.*`, OWIN/Katana cookie middleware (`UseCookieAuthentication`, `CookieAuthenticationOptions`), ASP.NET Identity cookie sign-in, or a `<machineKey>`-protected authentication cookie, seen while reading the assessment or project files. A bare `Microsoft.Owin.Security.*` or `Microsoft.AspNet.Identity.*` package reference, or a `<machineKey>` entry on its own, is a hint to note rather than proof — those also appear in bearer-token-only and ViewState-only apps. Do not open files to go looking for any of it. Carry a hint forward as a hint: it does not fire the trigger by itself, but where it is the only cookie-auth evidence available, ask the user whether the app signs users in with a cookie rather than letting the question drop — the definitive signals usually sit in `Startup.Auth.cs`, which this step does not open | Cross-App Cookie Authentication trigger |
+| Usage traits (each .NET Framework web project) | Load [planning-rules/framework-traits.md](planning-rules/framework-traits.md) and establish them, or take them from the `Traits` lines the dispatch carries | Option defaults, skill pins, Cross-App Cookie Authentication trigger |
 
 Also extract: dependency graph (leaf → root ordering), project-to-project references.
 
@@ -85,7 +85,7 @@ the class silently and act on it.
 
 | Class | Criteria | Behavior |
 |-------|----------|----------|
-| **Simple** | ALL of: every project targets modern .NET (`net5.0`+), all SDK-style, no incompatible packages, no .NET Framework projects, and no other signals from the trigger index have surfaced | Evaluate Upgrade Strategy and, when the assessment recommends Test Coverage, the Test Coverage option. Skip every other option. Then take the gate to confirmation (see **Confirming the options**). |
+| **Simple** | ALL of: every project targets modern .NET (`net5.0`+), all SDK-style, no incompatible packages, no .NET Framework projects, and no other signals from the trigger index have surfaced | Evaluate Upgrade Strategy, the Test Coverage option when the assessment recommends Test Coverage, and the Package Family Versions option when the assessment reports held package versions. Skip every other option. Then take the gate to confirmation (see **Confirming the options**). |
 | **Complex** | Any .NET Framework project, incompatible packages, or other signals from the trigger index have surfaced | Proceed with Step 1.5 evaluation below |
 
 
@@ -99,12 +99,23 @@ before the plan is generated. Before evaluating, determine where you are:
 | State | Meaning | Action |
 |-------|---------|--------|
 | `plan.md` exists | Options confirmed and plan already generated | Skip Step 1.5, proceed to Step 2 |
-| `scenario-instructions.md` has a `## Upgrade Options` block, or you were dispatched with **confirmed selections** (and no `plan.md` yet) | Gate already resolved | **Treat the confirmed selections as final** — do not re-derive any value, and do not reload option files to re-check applicability, default logic, or alternatives; that work is spent. Write the confirmed selections to `scenario-instructions.md` (the compact `## Upgrade Options` block) and proceed to Step 2, observing the reopening rule below |
+| `scenario-instructions.md` has a `## Upgrade Options` block, or you were dispatched with **confirmed selections** (and no `plan.md` yet) | Gate already resolved | Run the **Project Approach change check** below, then **treat the confirmed selections as final** — do not re-derive any other value, and do not reload option files to re-check applicability, default logic, or alternatives; that work is spent. Write the confirmed selections to `scenario-instructions.md` (the compact `## Upgrade Options` block) and proceed to Step 2, observing the reopening rule below |
 | Neither | Fresh run | Proceed with evaluation below |
 
 **Reopening option files after the gate.** Consider only options that appear in the
 confirmed `## Upgrade Options` block — an option absent from that block was not
-applicable, and its file must never be opened. Among those:
+applicable, and its file must never be opened. One exception: in a Complex upgrade where
+the assessment reports any package with no compatible version for the target, reopen the
+`What is NOT configurable` section of
+[unsupported-packages.md](upgrade-options/unsupported-packages.md) even if the option is
+absent — the option is omitted when no package is unknown, but those rules still apply to
+every incompatible package. Also read its `Package groups` section, present or absent: the
+confirmed choice applies only to group 4, and the Overview counts come from the groups. The
+**Project Approach change check** (in
+[planning-rules/framework-migration.md](planning-rules/framework-migration.md)) is the other
+exception: it may open the files of the options it re-evaluates, present or absent, Plan
+impact Yes or No, reading only their applicability and default logic. Among the options in
+the block:
 
 - **Built-in options** — reopen the file **if and only if** the
   [index](upgrade-options/upgrade-options-index.md) marks it **Plan impact: Yes**, and
@@ -123,6 +134,10 @@ block **and** you were not dispatched with confirmed selections, fail immediatel
 ERROR: Upgrade Options not confirmed.
 Run in interactive mode first to confirm options, then re-run in CI mode.
 ```
+
+**Project Approach change check.** When the confirmed selections include Web Projects or
+UI Target, run it from [planning-rules/framework-migration.md](planning-rules/framework-migration.md)
+before writing the `## Upgrade Options` block.
 
 ---
 
@@ -211,7 +226,7 @@ user before the plan is generated. Who runs that confirmation depends on the hos
 
 | You are | Action |
 |---------|--------|
-| A **one-shot worker** (you were dispatched by an Orchestrator and have no user channel) | **Stop. Do not generate the plan or tasks.** Return `STATUS: needs_confirmation` with a one-line note, the confirmation payload inline, and nothing else. The Orchestrator owns the user conversation and will re-dispatch you with the confirmed selections. Never call an options-confirmation tool and never pause for the user yourself. |
+| A **one-shot worker** (you were dispatched by an Orchestrator and have no user channel) | **Stop. Do not generate the plan or tasks.** Return `STATUS: needs_confirmation` with a one-line note, the confirmation payload inline, the `Traits` carry-forward lines ([framework-traits.md](planning-rules/framework-traits.md)) when any web project has traits, the `Overview note:` line when the Project Approach change check calls for one, and nothing else. The Orchestrator owns the user conversation and will re-dispatch you with the confirmed selections. Never call an options-confirmation tool and never pause for the user yourself. |
 | The **single agent** that also talks to the user | Run the confirmation yourself using the ladder below, then continue to Step 2 with the confirmed selections. |
 
 **Confirmation ladder** (use the first tier available to you):
@@ -231,8 +246,8 @@ The user may confirm as-is, override individual values, or describe changes in p
 selection set — one value per applicable option — before continuing. If the user
 cancels, stop; do not generate a plan.
 
-Once confirmed, write the compact `## Upgrade Options` block to
-`scenario-instructions.md` and proceed to Step 2.
+Once confirmed, run the **Project Approach change check**, then write the compact
+`## Upgrade Options` block to `scenario-instructions.md` and proceed to Step 2.
 
 ---
 
@@ -277,12 +292,6 @@ Before loading the strategy file, evaluate these rules against the assessment.
 
 #### Common rules (all project flavors)
 
-- **Wire-contract pin.** For Framework-to-Core tasks that convert or retarget
-  HTTP host projects, move HTTP endpoints, response models/serializers, OData
-  dependencies, or their traffic, add
-  `#skill:migrating-webapi-odata` to each task description, including non-OData
-  endpoints. Require its compatibility gate before changes; carry STOP results
-  as preservation work rather than automatic v4 conversion.
 - Test project work is always part of the task that caused the need,
   not standalone tasks
 - When generating migration tasks that move code between
@@ -294,7 +303,8 @@ Before loading the strategy file, evaluate these rules against the assessment.
   that task's Done-when criteria too.
 - **Shared-database pin.** When Project Approach is **Side-by-side** and the Framework host's
   configuration carries a connection string to an application database the assessment does not
-  show being replaced, both hosts will run against one live database. Add
+  show being replaced, and that database is used at runtime (the database trait is present or
+  unknown, not a connection string beside mock data), both hosts will run against one live database. Add
   `#skill:managing-shared-database-schema` to the description of **every** task whose scope
   touches that database — its schema, a `DbContext`, an entity model, a connection string, a
   migration, a repository, or raw SQL — whatever those tasks happen to be named and whichever
@@ -313,7 +323,7 @@ found in the assessment.
 
 | Flavor | Load when | File |
 |--------|-----------|------|
-| .NET Framework migration | Any project targets .NET Framework (`net4*`) | [planning-rules/framework-migration.md](planning-rules/framework-migration.md) |
+| .NET Framework migration | Any project targets .NET Framework (`net2*`, `net3*` or `net4*`, e.g. `net35`, `net48`) | [planning-rules/framework-migration.md](planning-rules/framework-migration.md) |
 | Modern .NET upgrade | All projects on modern .NET (`net5.0`+) | [planning-rules/modern-upgrade.md](planning-rules/modern-upgrade.md) |
 
 ### Load strategy file
@@ -365,14 +375,16 @@ and execute the task effectively. Include:
 
 - **Scope** — which specific projects are affected by this task
 - **Assessment context** — key signals from the assessment relevant to
-  this task (incompatible package count, API issue count, technologies
-  detected in the affected projects)
+  this task (incompatible package count as the Unsupported Packages
+  rationale counts it, API issue count, technologies detected in the
+  affected projects)
 - **Known risks** — things the assessment flagged that this task will
-  encounter (e.g., "23 incompatible packages", "Autofac DI container",
+  encounter (e.g., "23 unsupported packages", "Autofac DI container",
   "OWIN middleware pipeline"). For a side-by-side web migration, this
   includes whether signed-in users survive the host boundary: if a
   .NET Framework host authenticates browser requests with a cookie and
-  no cross-app cookie mechanism was confirmed, record that how identity
+  no cross-app cookie mechanism was confirmed (a confirmed **No cookie
+  sign-in** rules cookie sign-in out: record no such risk), record that how identity
   crosses the boundary is unresolved, and that users may have to sign in
   again on the modern host unless the migration establishes it. Do not
   state the sign-out as settled — where the adapters migrate phase can

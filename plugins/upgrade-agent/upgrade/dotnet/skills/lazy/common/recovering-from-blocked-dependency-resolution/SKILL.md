@@ -42,7 +42,10 @@ index), "unauthorized", "credentials", or a private feed URL in the error.
 ### 2. Resolve the version properly
 
 `get_supported_package_version` for the project's target framework — not the latest version, and
-not a version you recall. If it returns a version, use exactly that.
+not a version you recall. If it returns a version, use exactly that. A package that a confirmed
+**Package Family Versions** choice keeps on a major version stays on it: the tool answers with the
+target framework's newest major, so use its answer only when it is on the kept major, and
+otherwise report the blocker (step 5).
 
 `get_project_dependencies` first if you do not yet know whether the project uses Central Package
 Management; editing the wrong file is a silent no-op.

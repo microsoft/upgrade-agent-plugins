@@ -116,7 +116,8 @@ transformation that makes all subsequent upgrade steps possible.
 | Class libraries (no System.Web) | **Yes** — always, these are safe to convert |
 | Test projects | **Yes** — convert alongside or before the libraries they test |
 | Console / Worker apps | **Yes** — straightforward conversion |
-| Web projects (MVC/WebAPI with System.Web) where **in-place rewrite** selected | **Yes** — convert as part of the rewrite preparation |
+| Web projects (MVC/WebAPI with System.Web) where **in-place rewrite** selected | **Yes** — convert as part of the rewrite preparation, unless the project also has Web Forms pages (next row) |
+| Web Forms or mixed projects (any Web Forms page per `planning-rules/framework-traits.md`; static `.aspx` markup and MVC views under `Views/` are not pages) where **in-place rewrite** selected | **No** — the "convert the Web Forms UI" task builds a new project per UI Target; the old project stays until its post-upgrade removal |
 | Web projects where **side-by-side** selected | **No** — the old project stays as-is; the new ASP.NET Core project is scaffolded SDK-style |
 | Projects using WCF server-side hosting | **Yes with caution** — may need manual review of service configuration |
 

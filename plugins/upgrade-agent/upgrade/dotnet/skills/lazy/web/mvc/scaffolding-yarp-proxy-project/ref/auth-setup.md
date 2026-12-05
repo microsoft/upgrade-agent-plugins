@@ -30,7 +30,7 @@ pick one path — the two are mutually exclusive and the script rejects both tog
 | `-SharedApplicationName` | Shared cookie | The old app's Data Protection application name. Must be identical on both sides. |
 | `-SharedCookieName` | Shared cookie | The old app's Katana cookie name (`CookieAuthenticationOptions.CookieName`, often `.AspNet.ApplicationCookie`). Read it from the OWIN startup class or browser dev tools. **Never guess** — a wrong name means the user silently appears signed out. A `.ASPXAUTH` cookie means classic Forms authentication, which this path does **not** support; see the preconditions below. |
 | `-SharedCookieScheme` | Shared cookie | The old app's `AuthenticationType` (Katana `CookieAuthenticationOptions.AuthenticationType`). |
-| `-EnableRemoteAuth` | Remote auth | The new app asks the old app to authenticate each request. Choose when the old app uses **classic Forms authentication (`<forms>` in `Web.config`, `.ASPXAUTH`), Windows auth, a custom identity provider, or anything not Katana cookie-based**, or when the two apps cannot share a Data Protection key ring at all. |
+| `-EnableRemoteAuth` | Remote auth | The new app asks the old app to authenticate each request. Choose when the old app uses **classic Forms authentication (`<forms>` in `Web.config`, `.ASPXAUTH`), a custom identity provider, or anything not Katana cookie-based**, or when the two apps cannot share a Data Protection key ring at all. Not Windows auth: remote auth does not support it, so the new app uses Negotiate. |
 | `-RemoteAppUrl` | Remote auth | Optional. Defaults to `-OldAppUrl`. Pass it only when the old app is reachable at a different address from the server. |
 | `-RemoteAppApiKey` | Remote auth | A **GUID** shared with the old app. Generate with `[guid]::NewGuid()`. The script rejects a non-GUID. |
 
@@ -164,7 +164,7 @@ tool returns, point the user at the comments in the generated `Program.cs` and a
 Framework-side skill (`sharing-authentication-cookies-katana-interop` for shared cookie,
 `migrating-mvc-system-web-adapters` for remote auth — subject to the same gate as the decision
 table in the main skill's [Authentication interop](../SKILL.md#authentication-interop) section:
-skip that load when `Remote Authentication` and `Direct Migration to ASP.NET Core APIs`
-are both confirmed, and hand over this skill's `tmpl/auth/README.REMOTEAUTH.md` yourself, since
+skip that load when `Remote Authentication` (or `No cookie sign-in` on an old app that uses
+`remoteauth`) and `Direct Migration to ASP.NET Core APIs` are both confirmed, and hand over this skill's `tmpl/auth/README.REMOTEAUTH.md` yourself, since
 this path writes none). When you have the values and
 the host allows it, `scaffold-project.ps1` is the better path.

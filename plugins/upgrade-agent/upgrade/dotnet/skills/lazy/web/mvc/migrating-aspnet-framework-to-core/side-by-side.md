@@ -218,13 +218,15 @@ planning and recorded in the compact block, and it is never reopened afterwards:
 |---|---|
 | `Remote Authentication` | **Remote auth** |
 | `Shared Cookie (Data Protection interop)` | **Shared cookie** |
+| `No cookie sign-in` | **Remote auth** when the Framework app uses a custom identity provider; otherwise none, so skip **Wiring it**. A Windows-authentication app gets Negotiate on the Core host instead (`migrating-mvc-authentication` Step 2B), since remote auth does not support Windows authentication |
 
 Apply the **Use when** column below only when that option is **absent** from the confirmed
 selections — the scaffold is reachable outside the .NET version upgrade scenario, and the
 option does not trigger for every app. Absence is not a signal about which path is right; it
 just means nobody has chosen yet, so choose from the criteria as written. Only the path
 *selection* is gated on absence: **Wiring it** below applies either way, because a confirmed
-value chooses the path, it does not remove the work.
+value chooses the path, it does not remove the work (`No cookie sign-in` on an app without a
+custom identity provider chooses no path).
 
 Two supported paths — pick one, they are mutually exclusive:
 
@@ -232,6 +234,13 @@ Two supported paths — pick one, they are mutually exclusive:
 |---|---|---|
 | **Shared cookie** | Both apps read the same encrypted cookie, via a shared Data Protection key ring | Both apps are cookie-authenticated and can reach shared key storage |
 | **Remote auth** | The Core app asks the Framework app who the user is, over HTTP | The Framework app owns a sign-in flow that is not being moved yet, or the key ring cannot be shared |
+
+A Framework app on Windows authentication that does not itself sign users in with a cookie
+takes neither path, whatever value was confirmed (one value covers the whole solution, so it may
+come from another web project): remote auth does not support Windows authentication, so the
+Core app uses Negotiate (`migrating-mvc-authentication` Step 2B) and **Wiring it** does not
+apply. A Windows app that also signs users in with a cookie follows the confirmed value like any
+other app.
 
 **Wiring it:**
 
@@ -244,7 +253,8 @@ Two supported paths — pick one, they are mutually exclusive:
    - remote auth → `get_instructions(kind='skill', query='migrating-mvc-system-web-adapters')`
 
    One gate on the remote-auth line: when `Cross-App Cookie Authentication` is confirmed as
-   `Remote Authentication` **and** `System.Web Adapters` is confirmed as `Direct Migration to
+   `Remote Authentication` (or as `No cookie sign-in` with the path mapped to remote auth above)
+   **and** `System.Web Adapters` is confirmed as `Direct Migration to
    ASP.NET Core APIs`, do not load that skill — it carries the shim overlay the user declined,
    and its "defer to the shim" rule would govern a migration they asked to do without shims.
    Wire the remote-app client from the Core-side handoff note instead and tell the user this

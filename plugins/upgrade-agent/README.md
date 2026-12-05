@@ -154,7 +154,9 @@ upgrade-agent/
 │   │   │   │   │   │   │   ├── relationship-migration.md
 │   │   │   │   │   │   │   └── stored-procedure-migration.md
 │   │   │   │   │   │   └── SKILL.md
-│   │   │   │   │   └── migrating-to-microsoft-data-sqlclient/
+│   │   │   │   │   ├── migrating-to-microsoft-data-sqlclient/
+│   │   │   │   │   │   └── SKILL.md
+│   │   │   │   │   └── upgrading-ef-core-versions/
 │   │   │   │   │       └── SKILL.md
 │   │   │   │   ├── desktop/
 │   │   │   │   │   └── winforms/
@@ -440,6 +442,7 @@ upgrade-agent/
 │   │   │       │   │   └── test.md
 │   │   │       │   ├── planning-rules/
 │   │   │       │   │   ├── framework-migration.md
+│   │   │       │   │   ├── framework-traits.md
 │   │   │       │   │   └── modern-upgrade.md
 │   │   │       │   ├── strategies/
 │   │   │       │   │   ├── all-at-once.md
@@ -453,11 +456,13 @@ upgrade-agent/
 │   │   │       │   │   ├── entity-framework.md
 │   │   │       │   │   ├── logging-framework.md
 │   │   │       │   │   ├── nullable-reference-types.md
+│   │   │       │   │   ├── package-family-versions.md
 │   │   │       │   │   ├── package-management.md
 │   │   │       │   │   ├── project-approach.md
 │   │   │       │   │   ├── strategy.md
 │   │   │       │   │   ├── system-web-adapters.md
 │   │   │       │   │   ├── test-coverage.md
+│   │   │       │   │   ├── ui-target.md
 │   │   │       │   │   ├── unsupported-api-handling.md
 │   │   │       │   │   ├── unsupported-packages.md
 │   │   │       │   │   ├── upgrade-options-index.md

@@ -19,8 +19,12 @@
 - Recommend **Document and Review** if:
   - Hand-authored redirects detected (non-standard formatting or comments), OR
   - Redirects span major version jumps (e.g., binding 1.x to 4.x — indicates
-    real conflicts that may resurface), OR
-  - > 10 redirects present (volume warrants review before bulk removal)
+    real conflicts that may resurface). A boilerplate range from `0.0.0.0` or
+    `1.0.0.0` up to the current version (e.g. `0.0.0.0-13.0.0.0` → `13.0.0.0`,
+    `1.0.0.0-5.0.0.0` → `5.0.0.0`) is not a jump. A range that stops below the
+    target's major version is (e.g. `1.0.0.0-1.5.0.0` → `4.0.0.0`). OR
+  - More than 10 redirects that are not boilerplate ranges (volume warrants
+    review before bulk removal); boilerplate ranges do not count
 
 **Options**:
 - **Remove Binding Redirects** *(default when applicable)* — removes all redirects.

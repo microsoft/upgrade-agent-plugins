@@ -52,7 +52,7 @@ Determine the deployment model before choosing a migration path:
 This gate applies whenever the deployment model is side-by-side **and** a .NET Framework host in
 the solution still authenticates browser requests with a cookie. Do not condition it on a
 **Cross-App Cookie Authentication** value appearing in the confirmed selections. Under either
-confirmed value the Core host takes its identity from the Framework host, and under *no*
+confirmed sharing value the Core host takes its identity from the Framework host, and under *no*
 confirmed value the Framework host is still the one issuing the cookie — with
 `migrating-mvc-system-web-adapters` wiring remote authentication as its side-by-side default
 wherever that skill actually establishes the remote app connection. All of those states want
@@ -64,7 +64,12 @@ authentication client — authenticating every request twice, with the redirect-
 
 A side-by-side migration whose Framework host does not authenticate browser requests with a
 cookie — a Windows-authenticated app, an API-only host, an anonymous one — is not covered by
-this gate and continues through the paths below normally.
+this gate and continues through the paths below normally. Neither is one where the
+**Cross-App Cookie Authentication** option is confirmed as **No cookie sign-in**: the user
+ruled cookie sign-in out. A Framework host with a custom identity provider still gets remote
+authentication under that value, so treat it as a confirmed **Remote Authentication** under
+the rules below: its provider stays on the Framework host, and the Core host does not rebuild
+it next to the remote authentication client, which would authenticate every request twice.
 
 If the Core host turns out to have no way to obtain identity from the Framework host at all,
 that is a gap to report, not a reason to lift this gate. Registering a Core-issued cookie does

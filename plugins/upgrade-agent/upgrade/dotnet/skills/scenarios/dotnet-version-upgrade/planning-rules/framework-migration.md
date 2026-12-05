@@ -35,6 +35,11 @@ across Framework and modern .NET is too fragile for libraries).
 > its old-style csproj throughout migration. The new Core project created during
 > scaffold is already SDK-style. Count only non-web projects when writing the
 > task scope (e.g., "Convert 3 projects" not "Convert all 4 projects").
+> In-place Web Forms projects are excluded from this task and the TFM upgrade task the
+> same way, as is any project with Web Forms pages (as defined in
+> [framework-traits.md](framework-traits.md); static markup and MVC views are not pages); their
+> "convert the Web Forms UI" task
+> builds the new UI.
 
 ## TFM upgrade (all project types)
 
@@ -64,13 +69,102 @@ across Framework and modern .NET is too fragile for libraries).
 - Do NOT generate a separate task for this — it's part of the SDK-style
   conversion task
 
+## Wire-contract pin
+
+Applies only when the Web API / JSON actions trait
+([framework-traits.md](framework-traits.md)) is present or unknown: Web API or OData
+endpoints, or actions returning JSON/XML. It also applies when repository or user
+instructions require preserving a response shape or protocol (e.g. a CSV export). Other
+HTML-only apps get no pin. An HTTP host with no
+traits established (e.g. a self-hosted Web API console app) counts as unknown.
+
+For Framework-to-Core tasks that convert or retarget HTTP host projects, move HTTP
+endpoints, response models/serializers, OData dependencies, or their traffic, add
+`#skill:migrating-webapi-odata` to each task description, including non-OData endpoints.
+Require its compatibility gate before changes; carry STOP results as preservation work
+rather than automatic v4 conversion.
+
 ## Web project approach
 
 - Web projects on .NET Framework have specific migration approaches (side-by-side
   vs in-place) determined by the Project Approach upgrade option
-- In-place web projects are included in the main upgrade task
+- In-place MVC / Web API projects without Web Forms pages, and services projects
+  (`.svc` / `.asmx` items, no pages or controllers), are included in the main upgrade
+  tasks; static `.aspx` markup alone does not make a Web Forms project
+- In-place Web Forms pages cannot be retargeted: add a separate "convert the Web Forms
+  UI" task after the SDK-style and TFM tasks (first when there are none), broken into page
+  subtasks at execution and pinned per [UI Target](../upgrade-options/ui-target.md) (its
+  skill for Blazor Server, restated on every page subtask; another target has no pin). The
+  task builds the UI in a new ASP.NET Core project, adds it to the solution, and never
+  converts the Web Forms project. No proxy and no second live host; the
+  old project stays, and its removal is a post-upgrade step as with side-by-side
 - Side-by-side web projects get scaffold/migrate task pairs —
   see next section
+- Project-type skill by web stack: MVC / Web API work uses `migrating-aspnet-framework-to-core`;
+  Web Forms pages use the UI Target skill (Blazor Server only; another target has none)
+- In-place mixed project (MVC / Web API and Web Forms pages): handled like a Web Forms
+  project. The new ASP.NET Core project also takes its controllers, in a separate task
+  pinned to `migrating-aspnet-framework-to-core` after the Web Forms UI task. Its description
+  names that Core project as the existing target: no project conversion or new host, and the
+  Web Forms project is not modified
+- In-place Web Forms or mixed project with non-page endpoints (`.svc`, `.asmx`, `.ashx`
+  handlers, or HTTP modules/handlers registered in web.config): add a task, after the UI
+  task, that moves them into that Core project — `.svc` pinned to `#skill:migrating-wcf-to-corewcf`, ASMX,
+  `WebMethod` and JSON handlers under the Wire-contract pin. If a task cannot move one, it is
+  not complete: it returns `STATUS: blocked` naming the endpoints it could not move, because an
+  in-place cutover leaves no host or proxy to serve them. Cutover waits until the owner chooses
+  how callers reach them (keep the old app at its own address and point callers there, add a
+  proxy route, or switch this project to Side-by-side), and the plan's Known risks say so
+
+## Project Approach change check
+
+Runs where planning.md's Re-entry Check and Step 1.5 point here: after the options are
+confirmed, before the compact `## Upgrade Options` block is written. Skip it only when the block
+contains a `Project Approach checked: yes (Web Projects: …; UI Target: …)` line whose two values
+equal the block's current Web Projects and UI Target values; a line without them, or with a
+value that differs (the block was edited or re-confirmed), runs the check again. On a follow-up re-dispatch, ask nothing
+more but still drop, and note in the plan Overview, the options that stop applying under the
+confirmed Web Projects and UI Target values — the selections it receives may still carry
+them — and write the text of any `Overview note:` carry-forward line there too. Otherwise
+the proposed values are the ones the confirmation pre-selected: the payload
+you built, or those passed with the confirmed selections, each with its rationale. Only when
+neither is available (a resumed session), compute them as planning.md Step 1.5 does
+(user-stated preference first, then default logic from the usage traits); the `## Upgrade
+Options` block and the confirmed selections are what is checked, so they never count as a
+preference, nor does a saved preference or decision that records an Upgrade Option value
+(form answers are saved there too). If the confirmed Web Projects or UI Target value differs
+from the proposed one, re-evaluate under the confirmed values the options whose
+applicability or default depends on them, plus Class Libraries:
+
+- Web Projects switched from Side-by-side to In-place rewrite: first run the
+  `HttpContext.Current` count in [system-web-adapters.md](../upgrade-options/system-web-adapters.md)
+  where its MVC / Web API rule decides. Add a trade-off note: nothing ships until every page is
+  converted, and there is no old app to fall back on; name the dependent options the switch
+  turned off; and when the app has more than 10 controllers and pages or more than 10k web
+  lines, say it is large ({n} controllers and pages, ~{k} lines). Always write it in the plan
+  Overview; on a form host it also opens the follow-up's `assessmentSummary`. No extra round.
+  A one-shot worker returning the follow-up also returns the note as one carry-forward line,
+  `Overview note: …`, after its `Traits` lines, since the follow-up pass cannot tell a switch.
+- An option still at its proposed value whose new default differs, or one that becomes
+  applicable with no confirmed value in the block, needs one follow-up confirmation: same
+  payload, only those options, never the Web Projects choice and never a UI Target value the
+  block already holds (UI Target is asked, at its default, only when it applies and the block
+  has none; Class Libraries may appear: a live Framework host still consumes them), each pre-selected for the new
+  choice with a rationale naming the change. Values the user changed from the proposal
+  stand, and so does a proposed value taken from a user-stated preference (its rationale
+  names the preference): it is not re-asked. A one-shot worker returns
+  `STATUS: needs_confirmation` with it; the single agent runs planning.md's confirmation
+  ladder. At most one follow-up per planning pass; its answers are final.
+- An option that stops applying is dropped and noted in the plan Overview.
+- CI / headless: no follow-up. Every value written in the block stands, even where the new
+  default differs. Fail only when an option that applies under the confirmed Web Projects and
+  UI Target values has no value in the block, naming those options:
+  `ERROR: Upgrade Options missing for the confirmed Project Approach: {option names}. Add them to the Upgrade Options block, or run in interactive mode to confirm them, then re-run.`
+  Options that stop applying are still dropped and noted in the plan Overview.
+
+After the check (and any follow-up) passes, end the written block with
+`Project Approach checked: yes (Web Projects: {value}; UI Target: {value})`, the values it
+checked (`n/a` for an option that does not apply).
 
 ## Side-by-side web project tasks
 
@@ -121,8 +215,9 @@ writing **the same database** while both are live.
 "the same connection string appears in both" is not a signal you can evaluate — it can only
 ever be false. Use instead: the Framework project's `*.config` carries a connection string to
 an application database that the assessment shows is not being replaced, or the project being
-split is backed by a single database with no per-host split planned. Combined with Project
-Approach = **Side-by-side**, that is the window.
+split is backed by a single database with no per-host split planned — and the database trait
+([framework-traits.md](framework-traits.md)) shows it used at runtime or leaves that unknown.
+Combined with Project Approach = **Side-by-side**, that is the window.
 
 When that holds, add `#skill:managing-shared-database-schema` to the description of
 every task whose scope touches the database — **at minimum both the scaffold and the migrate
@@ -148,14 +243,16 @@ instructs the task-breaker to restate the pin on every data-touching subtask. Th
 two parent tasks are what make that section reachable in the first place — the breaker only
 sees it because the skill is attached to the task it is decomposing.
 
-Do not add the pin when the new host gets its own database, or when the Framework host
-is retired at cutover rather than run alongside.
+Do not add the pin when the new host gets its own database, when the Framework host
+is retired at cutover rather than run alongside, or when the database trait shows the database
+unused at runtime (a mock-data switch on in every environment, with no other data access).
 
 ### Planning constraints
 
 - Don't enumerate controllers or features in the migrate task — subtask breakdown
-  happens at execution time via the `migrating-aspnet-framework-to-core` project-type
-  skill and breakdown hints
+  happens at execution time via the project-type skill for the web stack
+  (`migrating-aspnet-framework-to-core` for MVC / Web API, the UI Target skill for Web
+  Forms pages when there is one) and breakdown hints
 - Don't merge scaffold and migrate into one task — they have different completion
   criteria and different rollback implications
 - The migrate task description should list which dependency libraries are in scope
@@ -166,16 +263,24 @@ is retired at cutover rather than run alongside.
 ### Execution constraints (save to scenario-instructions.md)
 
 When side-by-side tasks are generated, add these constraints to
-`scenario-instructions.md`:
+`scenario-instructions.md`. Write the migrate-skill line for the project's web stack
+(MVC / Web API: `migrating-aspnet-framework-to-core`; Web Forms pages: the UI Target
+skill, if any). A mixed project (MVC / Web API and Web Forms pages) names both:
+`migrating-aspnet-framework-to-core` for controller subtasks and the UI Target skill for
+page subtasks. With no skill (Web Forms pages and a non-Blazor target), the line reads
+"follow general ASP.NET Core guidance for {target}" instead. Include the background-jobs
+line only when the background-work trait is present or unknown, and the Session line only
+for Web Forms pages with a Blazor Server target when the Session trait is present or unknown.
 
 ```markdown
 ### Side-by-Side Web Migration Constraints
 - Scaffold task must complete and validate (builds, stub 200 response) before migrate starts
 - Old Framework project remains live and deployable throughout entire migrate phase
-- Migrate task will be broken into subtasks at execution time — load migrating-aspnet-framework-to-core skill
+- Migrate task will be broken into subtasks at execution time — load {web-stack skill} skill
 - Libraries in migrate task scope are handled in dependency order before web layer assets
 - Reference cleanup (test projects, multi-targeting) is part of migrate, not a separate task
 - Old project is NOT deleted by the agent — documented as post-upgrade step for user
 - If both hosts share one database, schema changes are governed by managing-shared-database-schema: one toolchain owns schema deployment, changes stay additive, and the EF6 `Migrations/` folder is not deleted while the old host is live
 - Background jobs that write shared state run on one executor at a time across both hosts while its lease is live, governed by migrating-inprocess-background-jobs: the Framework copy takes the shared guard before the Core copy is enabled, and delivery is at-least-once, so each job's effects are idempotent or fenced
+- Blazor Server pages never read the Framework Session: pages that share Session keys (a cart, a wizard) move to the new host in the same subtask and stay on Framework until then
 ```

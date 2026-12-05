@@ -256,8 +256,12 @@ work standing in for something you could not obtain passes a build and fails thi
      `scenario-instructions.md`, `task.md`, and `progress-details.md` as optional context.
      Include the sibling `review.md` path for continuity.
    - **React before you report.** Read the returned `Review file:` and address the full open
-     blocking set before another review, not one finding at a time. Only IntegrityReviewer
-     updates that record. Findings without a readable record are a recording blocker.
+     blocking set before another review, not one finding at a time. Fix each finding everywhere
+     its stated end state applies, not only at the cited line. For a `needs-decision` finding,
+     apply a listed resolution that needs no decision; if IntegrityReviewer still reports the
+          same finding open after your second fix attempt, return `STATUS: blocked` with the
+          decision it needs instead of another fix round. Only IntegrityReviewer updates that record. Findings without a readable record are
+     a recording blocker; a clean first-round `PASS` has no record and needs none.
      Every **blocking** finding must be fixed, or — where you genuinely cannot fix it —
      returned as **`STATUS: blocked`** with what you tried and what blocked you.
      After fixing blockers or making material advisory fixes, rerun affected checks as needed

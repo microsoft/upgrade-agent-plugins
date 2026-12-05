@@ -87,9 +87,10 @@ it.
 
 - **Overview** — the landing tab, and the fallback for an unrecognized
   `?panel=`. A "watch it go" surface: a hero band (what is being upgraded,
-  overall progress, run state, phase, elapsed/remaining time, latest build
-  result), the task in flight and its steps, one at-a-glance row per headline
-  number, the newest journal events, and a repository rollup. Its cards include
+  overall progress, run state, phase, whole-upgrade time with idle time
+  included, latest build result), the task in flight and its steps, one
+  at-a-glance row per headline number, the newest journal events, and a
+  repository rollup. Its cards include
   contextual handoffs into the corresponding detail tabs; the whitelist of
   destinations is `OVERVIEW_LINK_PANELS` in
   `canvas/src/overview/panels.ts`.
@@ -117,14 +118,27 @@ it.
   state-badged list whose rows expand to their `progress-details.md`),
   **Builds** (the `build_completed` activity events, with per-project results),
   and **Repository** (the repo-shaped view of what the run has changed: the
-  working branch and the source branch it came from (read from
-  `scenario-instructions.md` when present, otherwise derived from
-  `branch_changed` journal events), plus files-changed / insertions / deletions
-  / commits totals derived by `lib/repo-summary.ts` from the journal rather
-  than by shelling out to git. A newest-first list of commit activity rows
-  shows their recorded file, insertion, and deletion counts and expands, via
-  `/api/commit-files` and `/api/commit-diff`, to each commit's files and then
-  to each file's diff).
+  working branch, source branch, and Git-derived files-changed / insertions /
+  deletions / commits totals since the upgrade baseline. The totals include
+  uncommitted changes. Valid saved sync and start commits, a saved detached
+  source commit, and a finished rebase's `onto` commit on a distinct source
+  branch are candidates. When the source branch differs from the working/current
+  branch and source refs plus a saved start commit are available, merges in that
+  commit-to-`HEAD` range are examined: a merge commit contained by a source ref
+  is itself an estimated candidate; otherwise, source-contained non-first parents are
+  candidates. When the candidates are comparable, the one closest to `HEAD`
+  wins. When they sit on separate lines, Git attempts to combine them in an
+  unreferenced synthetic commit so neither line's changes count. If that fails,
+  a surviving candidate is used and marked estimated. Uncommitted rows list a
+  rename as its old path deleted and its new path added. A source-branch rebase
+  candidate can supersede a saved start commit; it is estimated if a nonempty
+  saved start commit is unavailable or no longer an ancestor of `HEAD`. Without
+  a recorded candidate, an off-source rebase point may be used as an estimate;
+  branch-creation reflog entries and source-branch merge bases are also estimated
+  fallbacks. An empty estimated comparison is reported as
+  unavailable. A newest-first list
+  of Git commits shows each commit's file, insertion, and deletion counts and expands, via `/api/commit-files` and
+  `/api/commit-diff`, to each commit's files and then to each file's diff).
   `?panel=tasks`, `?panel=builds` and
   `?panel=repository` deep-link straight to a sub-view.
 - **Activity** — tail of `<repo>/.git/upgrade/activity.jsonl` (falls back to
@@ -193,6 +207,15 @@ mounted and toggle with `hidden`, preserving component-local state while their
 snapshot caches update independently. Existing IDs and classes remain the
 browser-test contract.
 
+The server validates artifact changes and reads the Git summary during a
+snapshot poll. If artifact changes require a full recompute, it may read Git
+again using the updated scenario data; otherwise it can reuse the validation
+read.
+The change token stays in the server-side snapshot cache rather than the
+serialized dashboard state. Commit rows are reused while the resolved base and
+`HEAD` remain unchanged; Git queries disable optional index writes and fsmonitor
+so they do not start a background monitor.
+
 Snapshot inputs remain `unknown`. `lib/snapshot-reader.ts` couples root and
 declared nested field names to the producer through erased type imports, but
 returns **unknown leaves**, not `DashboardSnapshot` or `Partial<DashboardSnapshot>`.
@@ -203,9 +226,10 @@ properties) cannot have arbitrary key names compile-checked.
 `shell-view.ts`, `activity-view.ts`, `execution-view.ts`, `diagnostics-view.ts`,
 `plan.ts` and `overview.ts` own presentation projections; React owns clocks,
 transport and UI state. Activity/Execution preserve already-normalized rows
-instead of reformatting them. Execution alone recovers missing build verdicts
-and derives repository statistics from raw activity. Overview's typed feed
-retains collapse keys, repeat metadata and whole-journal duration pairing.
+instead of reformatting them. Execution recovers missing build verdicts and
+uses the server-computed Git summary for repository statistics. Overview's
+typed feed retains collapse keys, repeat metadata and whole-journal duration
+pairing.
 The browser-safety unit gate follows runtime imports, including mixed and
 dynamic imports, while ignoring erased type dependencies.
 

@@ -220,6 +220,10 @@ In CPM projects, `<PackageReference>` must not have a `Version` attribute — in
 
 **Can't find where package is defined:** Run `get_project_dependencies` first. If still unclear: `grep -r "PackageName" /repo --include="*.csproj" --include="*.vbproj" --include="*.fsproj" --include="*.props"`
 
+**NU1608 on a package the upgrade changed:** a failure, not a harmless warning — a package's declared dependency range excludes the version restored. Choose versions inside the range: the dependent's release for the new version, or the highest version of the depended-on package that every dependent accepts. A lower version chosen this way meets a plan or assessment that named a higher one, as long as it stays on a major version the user chose, such as with **Move to the latest major**; otherwise keep that major and report the package that blocks it. Replacing a package with another vendor's package is the user's decision.
+
 ## Related Skills
 
 For PropertyGroup modifications (TargetFramework, etc.), see: **project-properties-modification** skill
+
+For Entity Framework Core or database provider packages moving to a new major version, see: **upgrading-ef-core-versions** skill

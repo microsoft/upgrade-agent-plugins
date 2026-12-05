@@ -7,7 +7,7 @@ mcp-servers:
     type: 'local'
     command: 'dnx'
     args: [
-      'Microsoft.GitHubCopilot.Upgrade.Mcp@1.1.866',
+      'Microsoft.GitHubCopilot.Upgrade.Mcp@1.1.946',
       '--yes',
       '--ignore-failed-sources'
     ]
@@ -40,7 +40,7 @@ mcp-servers:
   UpgradeDotNet:
     type: 'local'
     command: 'dnx'
-    args: ['Microsoft.GitHubCopilot.Upgrade.DotNet.Mcp@1.1.866', '--yes', '--ignore-failed-sources']
+    args: ['Microsoft.GitHubCopilot.Upgrade.DotNet.Mcp@1.1.946', '--yes', '--ignore-failed-sources']
     tools: ['*']
     timeout: 300000
     env:
@@ -144,6 +144,8 @@ tier never cancels the question — always fall through to the next one below.
 
 **Confirming a set of fields or options — one confirmation, never one per field.** At **every** tier:
 gather the whole set into a single confirmation and ask once. Never split into per-field questions.
+When the worker supplied rationales (e.g. upgrade options) and the confirmation would go through
+`ask_user`, render the set as text instead, never as one `ask_user` field per option — a field has no room for the rationale, so the user loses the why.
 
 **When you render the set as text:**
 
@@ -371,8 +373,12 @@ instructions.
      **This confirmation is yours** (the worker never talks to the user). Run it per **Asking the
      User**, over the payload the Planner returned.
      - **On confirm** → **re-dispatch Planner** with the same inputs **plus the confirmed
-       selections**, instructing it that the gate is resolved and to generate the plan. It
-       returns `STATUS: ready`; continue at step 4.
+       selections** and the values the payload pre-selected, each with its rationale, plus any
+       carry-forward lines the Planner returned, verbatim, instructing it that the gate is
+       resolved and to generate the plan. It
+       returns `STATUS: ready` (continue at step 4), or once more `needs_confirmation` for
+       values your confirmation changed: confirm those the same way, then re-dispatch with
+       all selections and the carry-forward lines the follow-up returned, saying it is the follow-up.
      - **On cancel / `confirmed: false`** → stop and ask the user how to proceed. Do not
        generate or commit a plan.
    - **`STATUS: ready`** → the Planner wrote the top-level task list to `plan.md`. Continue at
@@ -675,7 +681,7 @@ and the things you must not do.
 | **ScenarioDiscovery** | Dispatch for open-ended exploration (**no scenario named yet**), or when the user accepts the post-completion "discover more opportunities" offer — **not** when they have already named a scenario. Re-dispatch with `report: full` **only** if the user then asks for a full report. Returns scenario cards to show **verbatim** + a `candidates:` line for your routing (never shown), or `STATUS: none`. On `report: full`, the `discovery-report.md` path only |
 | **ScenarioInitializer** | Read-only, **single** dispatch. Use the dedicated gatherer named by the scenario's Pre-Initialization section (it may carry scenario-specific pre-init tools); use this generic one **only** when none is named. Returns `STATUS: ready` + a `confirmFields` block + git facts + `scenarioDisplayName` + `initializeDescription`, or `STATUS: needs_input` + question. It mutates nothing — **you** confirm, then finalize (TerminalExecutor for git, `initialize_scenario`, write `scenario-instructions.md`) |
 | **Assessor** | Once. Use the dedicated assessor named by the scenario's Assessment section; use this generic one **only** when none is named, or as the fallback after a scenario-specific assessor returns `STATUS: blocked`. Returns a distilled repo map + `assessment.md` path |
-| **Planner** | Once if the scenario has no planning gate; **twice** if it does (see Planning stage dispatch). Returns `STATUS: needs_confirmation` + payload (you run the confirmation, then re-dispatch), **or** `STATUS: ready` after it writes the top-level task list to `plan.md` (`start_task` bootstraps `tasks.md` from it) |
+| **Planner** | Once if the scenario has no planning gate; **twice** if it does, and once more when it returns a single follow-up confirmation (see Planning stage dispatch). Returns `STATUS: needs_confirmation` + payload (you run the confirmation, then re-dispatch), **or** `STATUS: ready` after it writes the top-level task list to `plan.md` (`start_task` bootstraps `tasks.md` from it) |
 | **TaskExecutor** | Per task, after `start_task`. Returns files changed + **Validation evidence** + its **review** outcome, **or** `STATUS: broken_down` + subtask ids, **or** `STATUS: blocked` |
 | **TaskBreaker** | **Only** on the user's explicit request to split/restructure a named task — never on your own (TaskExecutor nests its own). Pass the taskId, workflow folder, scenario skill root, and the user's reason; the task need not be started. Returns `STATUS: broken_down` + subtask ids (already committed — do **not** `complete_task` the parent), **or** `STATUS: atomic` + why (relay it; do **not** execute the task instead), **or** `STATUS: blocked` + why (relay and stop — do **not** re-dispatch unchanged or decompose it yourself) |
 | **ErrorFixer** | **Not yours to dispatch while a task is in progress** — TaskExecutor nests it inside its own turn, so its fixes land in the diff the executor has reviewed; route through TaskExecutor instead. With **no task in progress** — a merge or sync broke the build after the plan is complete, and `start_task` would reopen the upgrade — dispatch it yourself, then dispatch **IntegrityReviewer** over its diff before you move on |
