@@ -34,8 +34,8 @@ Search the package directory before changing versions and record every match:
 | `NestedValue` / `UnpackNestedValue` | Remove the deprecated wrapper and use the field value type directly. |
 | `useForm<...>` next to a resolver schema with transforms/defaults/coercion | Verify schema input and output separately; do not assume one generic describes both. |
 | `schemaOptions.context` passed to `yupResolver` | Pass mutable resolver context through `useForm({ context })`. |
-| `@sinclair/typebox`, `TypeCompiler`, or `TypeRegistry` with `typeboxResolver` | Check the target resolver's published peer range. Only if it requires `typebox` 1.x, migrate the package and APIs; use `Compile` from `typebox/compile` for compiled schemas. Resolver v5 supports legacy `@sinclair/typebox`. |
-| `effectTsResolver` or imports from `effect` | Check the target resolver's published `effect` peer range. Migrate to v4 only when required by that target; resolver v5 supports `effect` v3. |
+| `@sinclair/typebox`, `TypeCompiler`, `TypeRegistry`, or `FormatRegistry` with `typeboxResolver` | Check the target resolver's published peer range. Only if it requires `typebox` 1.x, migrate to `typebox`, replace `TypeCompiler.Compile` with `Compile` from `typebox/compile`, and replace custom string-format registration with `Format.Set` from `typebox/format`. Ensure registration uses the same `typebox` module instance as the schema. Resolver v5 supports legacy `@sinclair/typebox`. |
+| `effectTsResolver`, imports from `effect`, or `Schema.nonEmptyString` | Check the target resolver's published `effect` peer range. Only when it requires v4, replace `Schema.String.pipe(Schema.nonEmptyString({ message: () => message }))` with `Schema.String.check(Schema.isNonEmpty({ message }))`; the v4 message is a value rather than a callback. Resolver v5 supports `effect` v3. |
 
 ## Order of operations
 

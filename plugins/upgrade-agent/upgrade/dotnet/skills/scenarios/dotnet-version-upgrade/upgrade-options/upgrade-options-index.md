@@ -50,7 +50,7 @@ a `**Plan impact**:` line in its header, next to `**Category**:`, as an authorin
 if the two ever disagree, the row above wins and the header is the bug.
 
 Choice mechanics are **not** plan impact. When a selected value implies follow-up work
-— deferred stubs, resolution subtasks — the task structure is owned by `execution.md`
+— deferred stubs and their one follow-up subtask — the task structure is owned by `execution.md`
 Decomposition Rules and the `breakdown-hints/` files, not by reopening the option file.
 
 ---

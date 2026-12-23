@@ -30,8 +30,7 @@ Upgrade projects sequentially from leaf nodes upward through the dependency chai
   does not work for modern-to-modern upgrades. Upgrading a leaf library to a
   newer TFM breaks all higher-tier projects still on the old TFM.
   The solution stays broken until the entire graph is complete, eliminating
-  the safety benefit. Use All-At-Once (≤15 projects) or Top-Down (larger
-  solutions) instead.
+  the safety benefit. Use All-At-Once, or Top-Down when the upgrade has to land app by app.
 - Business urgency requires specific applications upgraded first — use Top-Down
 
 > **Why not modern-to-modern?** Bottom-Up’s core value is between-tier validation:
@@ -121,13 +120,13 @@ Tier 1: [Domain] [Utilities] [Contracts]
 ### Adaptation Rules
 
 - If only one tier exists (flat dependency graph), use All-at-Once instead
-- Tier tasks can be broken into per-project subtasks at execution time
-  if the tier has many projects or complexity warrants it
+- A tier task is sized at execution time like any other task; the number of
+  projects in the tier is not a reason to split it
 - Test projects should be in the same tier as the projects they test,
   or immediately after
 
-During execution, any tier task can be broken into subtasks. This plan
-structure defines the **planning** granularity only.
+During execution, any tier task can be split when its sizing finds evidence to split.
+This plan structure defines the **planning** granularity only.
 
 ---
 
@@ -157,7 +156,7 @@ After completing each tier:
 
 ## 5. Anti-patterns
 
-**Don't create per-project plan tasks within a tier** — a tier is the planning unit. During execution, per-project subtasks are fine if complexity warrants it.
+**Don't create per-project plan tasks within a tier** — a tier is the planning unit. During execution, the tier task is split only on sizing evidence.
 
 **Don't skip between-tier validation** — the whole point of bottom-up is that each tier is a stable foundation.
 

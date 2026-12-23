@@ -6,7 +6,7 @@ Vitest. It supplements the generic [framework-migration](../SKILL.md) workflow.
 This is a **test-runner migration**: it replaces the runner, its configuration, and — where semantics
 differ — spy behavior, matchers, async style, and browser environment. It must **not** change the
 application's runtime behavior. Upgrading Karma/Jasmine *within* the same runner is a different task,
-covered by [typescript-dependencies-upgrade/karma-jasmine.md](../../typescript-dependencies-upgrade/karma-jasmine.md);
+covered by `karma-jasmine.md` in the `typescript-framework-guidance` skill;
 that guide explicitly defers runner *replacement* to this migration.
 
 **Core principle:** Preserve observable behavior and every project contract (runtime, install, test
@@ -132,6 +132,11 @@ different graph and can write a stray `package-lock.json` CI never uses:
 Use `@vitest/coverage-v8` only as the validated V8 choice. A `coverage.provider` named in config but
 not installed fails coverage at runtime.
 
+For a Yarn project that manually installs a Browser Mode provider, install `vite` with the selected
+provider: `yarn add -D vitest vite @vitest/browser-preview`, `yarn add -D vitest vite
+@vitest/browser-playwright`, or `yarn add -D vitest vite @vitest/browser-webdriverio`. Validate the
+provider, Vitest, and Vite together rather than retaining a provider-only Yarn install.
+
 **Angular projects** use the CLI builder instead of a hand-written config. This path is **experimental**
 and needs an Angular CLI new enough to ship `@angular/build:unit-test` plus the `application` build
 system; if the workspace is older, treat the required Angular upgrade as a separate, coordinated
@@ -147,6 +152,17 @@ decision rather than forcing it here.
    **polyfills** (not the test target); plan to move suites to native `async` + Vitest fake timers.
 5. Use a custom `vitest.config.ts` via `runnerConfig` for options the builder doesn't expose directly —
    e.g. `restoreMocks: true`.
+
+For Browser Mode, audit scripts, hard-coded URLs, proxies, firewall allowances, and parallel-server
+assumptions for the default API port change from `63315` to `23315`. The port binds when the first
+browser launches, or at startup when `api` or `ui` is enabled; configure `api` explicitly when a fixed
+port contract must be preserved.
+
+Also audit workflows that depend on what opens or is visible. `browser.headless` controls the test
+browser window and defaults to `true` in CI; `browser.ui` controls the UI inside that browser and
+defaults to `true` when the browser is headed outside CI. The top-level `--ui` serves and opens Vitest
+UI separately. `--ui` alone does not suppress the headed browser UI; add `--browser.ui=false` when the
+workflow intends to show only Vitest UI.
 
 ## Iterate efficiently (without weakening the final gate)
 
@@ -173,14 +189,14 @@ completion.
 Convert in small categories and review each diff for **semantic** change, not just syntax. Angular's
 `ng g @schematics/angular:refactor-jasmine-vitest` schematic mechanizes the common cases (`fit`/`fdescribe`
 → `it.only`/`describe.only`, `xit`/`xdescribe` → `.skip`, `spyOn` → `vi.spyOn`, `jasmine.createSpy`
-→ `vi.fn`, `jasmine.objectContaining`/`any` → `expect.objectContaining`/`any`); it does **not** install
+→ `vi.fn`, `jasmine.objectContaining`/`any` → `expect.objectContaining`/`any`, global `fail()` → `expect.fail()`); it does **not** install
 deps, edit `angular.json`, remove Karma files, or handle complex spies. Scope it in a workspace with
-`--project` / `--include` / `--file-suffix`, and always review its output.
+`--project` / `--include` / `--file-suffix`, and always review its output; do not retain the former `vi.fail()` conversion.
 
 Track every high-risk construct to an explicit decision about how it maps to Vitest (its
 *disposition*) so none is silently dropped or behavior-changed: default-stub spies,
 `jasmine.createSpy`/`createSpyObj`, call inspection (`calls.count`/`argsFor`/`mostRecent`),
-`done`/`done.fail` callbacks, fake timers, custom/asymmetric matchers, focused (`fit`/`fdescribe`) and
+`done`/`done.fail` callbacks, global `fail()` calls, fake timers, custom/asymmetric matchers, focused (`fit`/`fdescribe`) and
 skipped (`xit`/`xdescribe`) tests, browser-API usage, and the templates/styles compiled into tests. The migration is not done while any occurrence lacks a reviewed
 disposition, a default Jasmine stub silently became a call-through spy, or the focused/skipped counts
 changed without an approved reason.
@@ -254,6 +270,12 @@ the pinned environment version. Classify each test:
 | Basic DOM render + events | `jsdom` / `happy-dom` |
 | Real layout, CSS, focus, selection, canvas, media | Browser Mode (`@vitest/browser-playwright` or `@vitest/browser-webdriverio`) |
 
+Browser Mode's documented default-browser floor is Chrome 87, Firefox 79, Safari 15.4, and Edge 88.
+Audit local browsers and CI images for that floor and for native ESM, dynamic import, `import.meta`,
+`BroadcastChannel`, `WeakRef`, and `FinalizationRegistry`. Upgrade unsupported environments, verify an
+appropriate configured Vite/esbuild strategy, or block the migration and pin a compatible Vitest stack;
+an output target alone does not prove these runtime capabilities exist.
+
 When a simulator gap must be faked, make the fake **suite-local, minimal, typed, asserted, and
 restored** — implement only the contract under test and record meaningful interactions. Never install
 broad global no-ops merely to silence errors, and never delete templates/styles to make components
@@ -277,7 +299,7 @@ to upgrade TypeScript first as its own task before continuing the runner migrati
 
 Run lint early (mocks should return typed values like `() => undefined`, not empty bodies). Search the
 diff for and eliminate: `as any` / `as unknown as`, `@ts-ignore` / `@ts-expect-error`, disabled/focused
-tests, leftover `jasmine`/`karma` APIs, and spies missing explicit behavior where Jasmine originally
+tests, leftover `jasmine`/`karma` APIs or global `fail()` calls, and spies missing explicit behavior where Jasmine originally
 stubbed.
 
 ## Conditional legacy workarounds (only when the project requires them)
@@ -300,20 +322,21 @@ Do not apply to modern projects by default; each is a compatibility mechanism, n
 ## Runtime validation (this pair)
 
 All executable validation is delegated to the
-[`typescript-runtime-validation`](../../typescript-runtime-validation/SKILL.md) skill and its eval
+`typescript-runtime-validation` skill and its eval
 plan; do not author a parallel harness. Because the test command itself changes (Karma → Vitest), this
-is a **migration**, not an in-place upgrade replay — use two independent `standalone` runs and let this
-skill own the comparison (do not try to mutate one plan between runs; `upgrade` mode aborts on a
-plan-hash change).
+is a **migration**, not an in-place upgrade replay. In the parent framework-migration session,
+the server runs independent source/target measurements and allows their plans to differ; this
+skill owns the parity comparison. Keep the same session through the plan cutover.
 
-1. **Source run (before edits):** invoke `typescript-runtime-validation` in `standalone` mode against
+1. **Source run (before edits):** invoke `typescript-runtime-validation` with the parent's root and session id against
    the source project. Its plan should cover the Karma/Jasmine suite plus type-check, lint, coverage,
    and the production build. Record the results and the exact test-file/test/skip counts in
    `inventory.md`. Do not migrate on top of an unexplained red run — first decide plan defect vs.
    genuine pre-existing failure.
 2. **Target run (after migrating):** author a fresh eval plan for the migrated project whose
    `tests-pass` assertion is the Vitest command (`vitest run`, or `ng test` once the builder is
-   switched), and run `standalone` mode again.
+   switched), and run it again with the same root and session id. The server records `post-upgrade`
+   without overwriting the source result or comparing assertions across the two plans.
 3. **Compare:** the target must match the source run — same passing test count (unless a change is
    intentional and documented), coverage generated, production build green, and any server/integration
    tests green. Fix an invalid assertion as a plan defect; fix a real failure in the migrated
@@ -335,7 +358,7 @@ CI to Vitest, then remove the source runner only when:
 
 - clean install succeeds from the lockfile with no bypass flags;
 - all intended spec files are discovered and the test/skip counts match the baseline;
-- every high-risk Jasmine construct (default-stub spies, `done` callbacks, custom matchers,
+- every high-risk Jasmine construct (default-stub spies, `done` callbacks, global `fail()` calls, custom matchers,
   focused/skipped tests, browser-API fakes) is reconciled to an explicit disposition — none silently
   dropped or behavior-changed;
 - the Vitest process exits zero with no unhandled errors, and coverage is generated at paths CI still

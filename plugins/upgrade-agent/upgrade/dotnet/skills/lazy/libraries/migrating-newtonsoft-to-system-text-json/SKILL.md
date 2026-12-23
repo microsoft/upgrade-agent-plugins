@@ -26,14 +26,20 @@ Migrate .NET projects from `Newtonsoft.Json` to `System.Text.Json`, including pa
 
 ## Wire-Contract Gate
 
-Before replacement in any server-side project or library serving Framework HTTP endpoints, first run the
-`migrating-webapi-odata` wire-compatibility gate, including non-OData responses.
+Before replacement in any server-side project or library serving Framework HTTP endpoints, check it
+for OData and, when OData is present or unknown, first run the
+`migrating-webapi-odata` wire-compatibility gate on that OData scope.
 Require a scoped PASS, or evidence-backed NOT APPLICABLE from its applicability
-check for code with no affected HTTP consumers. On STOP, unknown evidence, or an
-unavailable gate, do not execute the conversion instructions below. Keep the
+check for code with no OData. On STOP, unknown evidence, or an
+unavailable gate, do not execute the conversion instructions below for that scope. Keep the
 original serializer, response attributes/models, and shared dependencies intact;
 preservation requires a separately agreed task, not this automatic replacement.
-Carry the scoped record into child tasks with `#skill:migrating-webapi-odata`.
+Carry the record path into child tasks; add `#skill:migrating-webapi-odata` only to children that touch that OData scope.
+
+JSON responses without OData do not take that gate: the Serialization Prerequisite
+below holds them to `migrating-mvc-content-negotiation`'s Serialization Naming
+Inventory and response baseline. Unknown external consumers do not block this
+work; keep the response shape and verify it against the baseline.
 
 ## Serialization Prerequisite
 

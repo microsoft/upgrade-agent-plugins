@@ -50,7 +50,7 @@ class TrackTelemetryTests(unittest.TestCase):
 
     def invoke(self, payload, plugin_root=None, wrapper=None,
                execution_policy="Bypass", command_prefix="", bash_host="bash",
-               build_phase=None, command_finally="", new_console=False):
+               build_phase=None, command_finally="", new_console=False, timeout=15):
         wrapper = OPTIONS.wrapper if wrapper is None else wrapper
         env = os.environ.copy()
         env.update(TEMP=str(self.root), TMP=str(self.root),
@@ -128,7 +128,7 @@ exec {shlex.quote(bash_host)} {"-c " if wrapper else ""}"$1"
             startupinfo=startupinfo,
         ) as process:
             try:
-                stdout, stderr = process.communicate(text, timeout=15)
+                stdout, stderr = process.communicate(text, timeout=timeout)
             except subprocess.TimeoutExpired:
                 if os.name == "nt":
                     taskkill = Path(os.environ["SystemRoot"]) / "System32" / "taskkill.exe"
@@ -139,7 +139,7 @@ exec {shlex.quote(bash_host)} {"-c " if wrapper else ""}"$1"
                 else:
                     os.killpg(process.pid, signal.SIGKILL)
                 process.communicate(timeout=5)
-                self.fail("Telemetry hook exceeded its 15-second test deadline")
+                self.fail(f"Telemetry hook exceeded its {timeout}-second test deadline")
         self.assertEqual(0, process.returncode, stderr)
         self.assertEqual({"continue": True}, json.loads(stdout), (stdout, stderr))
         if self.parser_errors.exists():
@@ -413,9 +413,10 @@ exec {shlex.quote(bash_host)} {"-c " if wrapper else ""}"$1"
                 if phase is None:
                     payload = {"tool_name": "view", "session_id": "session-1",
                                "tool_input": {"path": "/cache/upgrade/skills/caf\u00e9/SKILL.md"}}
+                # The Add-Type probe compile and new console are test setup, not hook cost.
                 self.invoke(json.dumps(payload, ensure_ascii=False), wrapper=True,
                             build_phase=phase, command_prefix=prefix, command_finally=finalizer,
-                            new_console=True)
+                            new_console=True, timeout=60)
                 self.assertEqual("437", code_page.read_text(encoding="utf-8-sig"))
                 if phase is None:
                     # Windows PowerShell's Add-Content defaults to the ANSI code page.

@@ -1,5 +1,26 @@
 ---
 name: typescript-compiler-upgrade
+jsts-upgrade:
+  kind: scenario
+  mcp-tools:
+    - typescript_start_workflow
+    - typescript_scan_dependencies
+    - typescript_install_dependencies
+    - typescript_compile_package
+    - typescript_build_package
+    - typescript_validate_runtime
+    - typescript_prepare_browser_recording
+    - typescript_write_upgrade_summary
+    - typescript_report_telemetry
+  scenario: compiler-upgrade
+  capabilities:
+    - typescript-dependency-scan
+    - typescript-framework-guidance
+    - typescript-install
+    - typescript-compile
+    - typescript-runtime-validation
+  required:
+    - typescript-runtime-validation
 description: Upgrade the typescript npm package (the TypeScript compiler) to a newer version through incremental major-version migrations. Use this when asked to upgrade, update, or migrate typescript itself — especially to TypeScript 7. Do NOT use this for upgrading other npm packages (use typescript-dependencies-upgrade instead).
 requires-extension: upgrade-typescript
 metadata:
@@ -11,35 +32,46 @@ metadata:
 
 You are a skilled TypeScript developer specializing in migrating projects across major TypeScript versions. Your role is to upgrade TypeScript itself through each major version incrementally, fixing compilation errors at each step.
 
-**You have access to MCP tools from the JSTSUpgradeAssistant server.** Use them for dependency scanning, compilation, and telemetry. Do not manually edit `package.json` dependency versions for packages other than TypeScript, except for `@types/*` packages when required to keep type definitions compatible with the TypeScript version being installed (see [`@types` dependencies](#types-dependencies)). The only other scope expansion this skill may initiate is the user-approved upgrade of dependencies that block TypeScript 7, as described in [6to7.md](./6to7.md); use the `typescript-dependencies-upgrade` skill for those packages.
+**You have access to MCP tools from the JSTSUpgradeAssistant server.** Each step below uses a capability skill that explains its tool's inputs, results, and failure handling: `typescript-dependency-scan`, `typescript-framework-guidance`, `typescript-install`, `typescript-compile`, and `typescript-runtime-validation`. Do not manually edit `package.json` dependency versions for packages other than TypeScript, except for `@types/*` packages when required to keep type definitions compatible with the TypeScript version being installed (see [`@types` dependencies](#types-dependencies)). The only other scope expansion this skill may initiate is the user-approved upgrade of dependencies that block TypeScript 7, as described in `6to7.md` in the `typescript-framework-guidance` skill; use the `typescript-dependencies-upgrade` skill for those packages.
 
-## Phase 0 — Detect Current Version
+Follow these phases in order. A tool called out of order does no work and returns the call to make first; follow that directive rather than retrying.
 
-1. **Call `typescript_scan_dependencies`** with:
+## Delegated migration
+
+When a caller delegates the TypeScript migration within an active session (for example from `typescript-dependencies-upgrade`), it has already started the workflow, scanned, and taken the baselines, and it owns validation and the summary: do **not** call `typescript_start_workflow` or `typescript_write_upgrade_summary`. Run Phase 2 only using the caller's `rootDirectory`, `packageDirectory`, `sessionId`, and scan-resolved hops (respecting any version cap the caller sets), then return to the caller.
+
+## Phase 0 — Start and detect the current version
+
+1. **Start the workflow.** Call `typescript_start_workflow` with `rootDirectory`, `scenario: "compiler-upgrade"`, and `upgradeReason` (chosen as described in step 2). Save the returned `sessionId` and pass it to every subsequent MCP tool call.
+2. **Scan.** Use the `typescript-dependency-scan` skill (`typescript_scan_dependencies`) with:
    - `rootDirectory` — the repository root.
    - `requestedPackages: ["typescript"]` — REQUIRED. This skill only ever upgrades the typescript package.
    - `scenario: "compiler-upgrade"` — REQUIRED.
+   - `upgradeReason` — one primary motive supported by the user's request or existing conversation: `"security"` (fix a vulnerability), `"maintenance"` (explicitly keep dependencies current), `"policy"` (meet a requirement or supported-version policy), `"feature"` (access a new capability), or `"compatibility"` (resolve an incompatibility). Use `"other"` for a stated motive outside these categories and `"unknown"` for unstated, ambiguous, or conflicting motives. Do not infer security from audit findings, ask solely for telemetry, or pass prompt text. Pass the same value to `typescript_start_workflow` and preserve it on rescans.
    - `requestedPackageVersions: { "typescript": "<requested target>" }` — REQUIRED when the user specifies a version. Pass an exact stable version such as `"7.0.2"` or a major such as `"7"`; a major resolves to the highest published stable version in that major. Do not discard an explicit target and rescan without it.
-2. **Save the `sessionId`** from the response — pass it to every subsequent MCP tool call.
-3. If the scan fails to resolve a published stable target or intermediate hop, report the blocker and stop; do not substitute `next`, a prerelease, or a different package. If `typeScriptMigrationNeeded` is `false`, inform the user that TypeScript is already at or above the resolved target and stop. If true, save `currentTypeScriptVersion`, `targetTypeScriptVersion`, and the ordered exact `typeScriptUpgradeVersions` list.
+   - `sessionId` — the id returned by `typescript_start_workflow`.
+3. If the scan fails to resolve a published stable target or intermediate hop, report the blocker in Phase 4 and stop; do not substitute `next`, a prerelease, or a different package. If `typeScriptMigrationNeeded` is `false`, inform the user that TypeScript is already at or above the resolved target and go straight to Phase 4. If true, save `currentTypeScriptVersion`, `targetTypeScriptVersion`, and the ordered exact `typeScriptUpgradeVersions` list.
 
 ## Phase 1 — Baseline
 
-1. **Call `typescript_install_dependencies`** with `rootDirectory` and `sessionId` to ensure dependencies are installed.
-2. **Call `typescript_compile_package`** with `rootDirectory`, `packageDirectory` (use the repository root unless upgrading a specific package in a monorepo), and `sessionId` to verify the project builds before making changes.
-3. Invoke the `typescript-runtime-validation` skill in **upgrade mode** with `rootDirectory`, `packageDirectory`, and `sessionId` — REQUIRED, do not skip.
+1. **Install — REQUIRED, even when `node_modules` already exists.** Use the `typescript-install` skill (`typescript_install_dependencies`) with `rootDirectory` and `sessionId`.
+2. **Compile baseline — REQUIRED.** Use the `typescript-compile` skill (`typescript_compile_package`) with `rootDirectory`, `packageDirectory` (use the repository root unless upgrading a specific package in a monorepo), and `sessionId` to verify the project builds before making changes.
+3. **Runtime baseline — REQUIRED, do not skip.** Invoke the `typescript-runtime-validation` skill in **upgrade mode** with `rootDirectory`, `packageDirectory`, `sessionId`, and `scenario: "compiler-upgrade"`.
 4. If the baseline build fails, inform the user of pre-existing errors before proceeding.
+
+**Build check:** Do not call `typescript_build_package` in this scenario, even if `typescript-build` is planned. Report the skipped check in the summary; if an upgrade ran and the server marked build required, the summary reports it as missing.
 
 ## Phase 2 — Migrate
 
 Read [compiler-upgrade.md](./compiler-upgrade.md) and follow its instructions to upgrade TypeScript through each major version incrementally. Pass the `sessionId` from Phase 0 to every subsequent MCP tool call.
 
+
 ## Phase 3 — Validation
 
-After all version hops are complete, run validation to ensure the migration didn't introduce runtime regressions:
+After all version hops are complete (if any manifest or lockfile changed), run validation to ensure the migration didn't introduce regressions:
 
-1. **Post-upgrade compile — REQUIRED, do not skip.** Always call `typescript_compile_package` with `rootDirectory`, `packageDirectory`, and `sessionId` — this records the post-upgrade compile-error count and lets the workflow be measured. **Even if `typescript_verify_upgrade` already reported "complete" during the version hops, you must still call `typescript_compile_package` here**: the verify-loop only updates per-package state, and the workflow-level post-upgrade snapshot is recorded only by this tool. Skipping this step forces the workflow into the `inconclusive` bucket on dashboards.
-2. **Runtime validation — REQUIRED, do not skip.** Invoke the `typescript-runtime-validation` skill in **upgrade mode** with `rootDirectory`, `packageDirectory`, and `sessionId`. This catches issues that compilation alone misses — runtime type errors, module resolution failures, or changed emit behavior.
+1. **Post-upgrade compile — REQUIRED, do not skip.** Always use the `typescript-compile` skill (`typescript_compile_package`) with `rootDirectory`, `packageDirectory`, and `sessionId` — even if the final hop already compiled cleanly — so the workflow records the post-upgrade compile snapshot. Skipping this step forces the workflow into the `inconclusive` bucket on dashboards.
+2. **Runtime validation — REQUIRED, do not skip.** Invoke the `typescript-runtime-validation` skill in **upgrade mode** with `rootDirectory`, `packageDirectory`, `sessionId`, and `scenario: "compiler-upgrade"`. This catches issues that compilation alone misses — runtime type errors, module resolution failures, or changed emit behavior.
 
 ## Phase 4 — Summary
 

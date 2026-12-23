@@ -54,9 +54,10 @@ across Framework and modern .NET is too fragile for libraries).
   Project Approach upgrade option and the dependency graph — not by the plan.
   The task description should say "upgrade all project TFMs" and let the
   executor determine the right approach per project at execution time.
-- Processing order (dependency-based grouping) is a **breakdown concern**,
-  not a planning concern. The plan has one task; breakdown creates subtasks
-  by dependency tier or project group when scope inventory reveals many projects.
+- Processing order (dependency-based) is an **execution concern**, not a planning
+  concern. The plan has one task; the executor works in dependency order inside it
+  and splits only under the generic **Task sizing** rule — the number of projects
+  is not a reason to split.
 
 > **Side-by-side web projects are EXCLUDED from the TFM upgrade task.**
 > They get their own scaffold/migrate tasks (see below).
@@ -71,18 +72,33 @@ across Framework and modern .NET is too fragile for libraries).
 
 ## Wire-contract pin
 
-Applies only when the Web API / JSON actions trait
-([framework-traits.md](framework-traits.md)) is present or unknown: Web API or OData
-endpoints, or actions returning JSON/XML. It also applies when repository or user
-instructions require preserving a response shape or protocol (e.g. a CSV export). Other
-HTML-only apps get no pin. An HTTP host with no
-traits established (e.g. a self-hosted Web API console app) counts as unknown.
+Two pins, each keyed on its own usage trait ([framework-traits.md](framework-traits.md)).
+Other HTML-only apps get neither. An HTTP host with no traits established (e.g. a self-hosted
+Web API console app) counts as unknown for the JSON/XML trait; its OData trait is still decided
+by its package and assembly references and serving types (`DataService<T>`), and is unknown
+when those cannot be read.
 
-For Framework-to-Core tasks that convert or retarget HTTP host projects, move HTTP
-endpoints, response models/serializers, OData dependencies, or their traffic, add
-`#skill:migrating-webapi-odata` to each task description, including non-OData endpoints.
-Require its compatibility gate before changes; carry STOP results as preservation work
-rather than automatic v4 conversion.
+- **OData.** When the OData trait is present or unknown, add `#skill:migrating-webapi-odata`
+  to each Framework-to-Core task that converts or retargets the HTTP host serving it, or moves
+  its OData endpoints, response models/serializers, OData dependencies, or their traffic.
+  Require its compatibility gate before changes; carry STOP results as preservation work
+  rather than automatic v4 conversion.
+- **JSON/XML response shape.** When the Web API / JSON actions trait is present or unknown in
+  an MVC, Web API or Web Forms host (page methods, `.ashx` JSON handlers), add
+  `#skill:migrating-mvc-content-negotiation` to each Framework-to-Core task that converts or
+  retargets the HTTP host serving them (including SDK conversion), or moves those endpoints,
+  and to tasks that change their serializers, formatters, JSON/XML action
+  results, or response models' serialization attributes. Do the same when repository artifacts or the user's own words name
+  a response shape, endpoint, or protocol to preserve (e.g. a CSV export); record that as the
+  task's preservation obligation. General wording such as "keep existing behavior" is not such
+  a request. Its naming inventory and response baseline run before retargeting. Unknown
+  external consumers do not block this work: the shape is kept and verified against the
+  baseline. A WCF-only service project (`.svc` items, or a self-hosted `ServiceHost` /
+  `WebServiceHost`, and no MVC, Web API or Web Forms endpoints) takes neither pin; it follows
+  its own service skill. In a mixed project, the WCF services follow that skill and the other
+  endpoints keep their pins. An ASMX SOAP service has no Core
+  equivalent and stays on the Framework host (Side-by-side default); it takes neither pin.
+  A WCF Data Services `DataService<T>` is OData, not WCF: it takes the OData pin.
 
 ## Web project approach
 
@@ -109,9 +125,12 @@ rather than automatic v4 conversion.
   Web Forms project is not modified
 - In-place Web Forms or mixed project with non-page endpoints (`.svc`, `.asmx`, `.ashx`
   handlers, or HTTP modules/handlers registered in web.config): add a task, after the UI
-  task, that moves them into that Core project — `.svc` pinned to `#skill:migrating-wcf-to-corewcf`, ASMX,
-  `WebMethod` and JSON handlers under the Wire-contract pin. If a task cannot move one, it is
-  not complete: it returns `STATUS: blocked` naming the endpoints it could not move, because an
+  task, that moves them into that Core project — `.svc` pinned to `#skill:migrating-wcf-to-corewcf`, JSON
+  page and script methods (`WebMethod`, `[ScriptService]` ASMX called as JSON) and JSON handlers
+  pinned to `#skill:migrating-mvc-content-negotiation` (their response shape, such as the
+  `{"d": …}` wrapper, is kept and checked against the baseline). A SOAP `.asmx` service has no
+  Core equivalent and cannot move, so that task returns `STATUS: blocked` for it as below.
+  If a task cannot move one, it is not complete: it returns `STATUS: blocked` naming the endpoints it could not move, because an
   in-place cutover leaves no host or proxy to serve them. Cutover waits until the owner chooses
   how callers reach them (keep the old app at its own address and point callers there, add a
   proxy route, or switch this project to Side-by-side), and the plan's Known risks say so
@@ -178,12 +197,12 @@ appropriate position within the strategy's task ordering.
 | Task | Name pattern | Description |
 |------|-------------|-------------|
 | Scaffold | `NN-scaffold-{project-short-name}` | Create new ASP.NET Core project alongside the old one, configure YARP proxy |
-| Migrate | `NN-migrate-{project-short-name}` | Move all web assets incrementally (broken into subtasks at execution time) |
+| Migrate | `NN-migrate-{project-short-name}` | Move all web assets incrementally (sized at execution time) |
 
-> Either task may be broken down further at execution time — the executor escalates a task to
-> the task-breaker whenever its scope spans independent concerns, which both of these can. That
-> matters for anything attached to them: skill pins in a parent description do **not** reach its
-> subtasks. See "Shared database between the old and new host".
+> Either task may be split at execution time when its sizing finds evidence to split — hosting,
+> data, auth and UI often need different context. That matters for anything attached to them:
+> skill pins in a parent description do **not** reach its subtasks. See "Shared database between
+> the old and new host".
 
 > **Old project removal** is NOT a plan task. After all migration and validation
 > is complete, the last implementation task records removal as a post-upgrade step for the
@@ -233,10 +252,9 @@ DbContext skill offers a startup `Database.Migrate()`.
 
 **Pins do not propagate to subtasks, and neither task is guaranteed to stay whole.** A
 subtask's `task.md` is written from the breakdown, not merged with its parent, so the parent's
-`#skill:` pin does not reach the child that actually touches the database. The executor
-escalates any task whose scope spans independent concerns, and both of these qualify — scaffold
-covers project creation, YARP, configuration and DI; migrate is decomposed by design. So do not
-rely on either one executing directly.
+`#skill:` pin does not reach the child that actually touches the database. Either task can be
+split at execution time — scaffold covers project creation, YARP, configuration and DI; migrate
+covers the whole application. So do not rely on either one executing directly.
 
 The load-bearing mitigation is the skill's own `## Decomposition Rules` section, which
 instructs the task-breaker to restate the pin on every data-touching subtask. The pins on the
@@ -249,16 +267,16 @@ unused at runtime (a mock-data switch on in every environment, with no other dat
 
 ### Planning constraints
 
-- Don't enumerate controllers or features in the migrate task — subtask breakdown
-  happens at execution time via the project-type skill for the web stack
+- Don't enumerate controllers or features in the migrate task — sizing and any split
+  happen at execution time via the project-type skill for the web stack
   (`migrating-aspnet-framework-to-core` for MVC / Web API, the UI Target skill for Web
   Forms pages when there is one) and breakdown hints
 - Don't merge scaffold and migrate into one task — they have different completion
   criteria and different rollback implications
 - The migrate task description should list which dependency libraries are in scope
 - Reference cleanup (re-pointing test projects to new Core project, removing
-  multi-targeting from libraries) is part of the migrate task's final subtasks —
-  not a separate plan task
+  multi-targeting from libraries) is part of the migrate task (its final subtasks if it
+  is split) — not a separate plan task
 
 ### Execution constraints (save to scenario-instructions.md)
 
@@ -276,7 +294,7 @@ for Web Forms pages with a Blazor Server target when the Session trait is presen
 ### Side-by-Side Web Migration Constraints
 - Scaffold task must complete and validate (builds, stub 200 response) before migrate starts
 - Old Framework project remains live and deployable throughout entire migrate phase
-- Migrate task will be broken into subtasks at execution time — load {web-stack skill} skill
+- Migrate task is sized at execution time — load {web-stack skill} skill
 - Libraries in migrate task scope are handled in dependency order before web layer assets
 - Reference cleanup (test projects, multi-targeting) is part of migrate, not a separate task
 - Old project is NOT deleted by the agent — documented as post-upgrade step for user

@@ -1,6 +1,6 @@
 # Top-Down (Application-First) Strategy
 
-Upgrade entry-point applications first, temporarily multi-targeting shared libraries.
+Upgrade entry-point applications first; shared libraries move to the target framework in a second phase.
 
 > **This file covers 5 sections.** Read all before planning or executing.
 >
@@ -18,8 +18,7 @@ Upgrade entry-point applications first, temporarily multi-targeting shared libra
 
 **Ideal when:**
 - All projects target `net6.0` or later
-- Solution is too large for All-At-Once (15+ projects, deep dependency graph,
-  or many high-risk migrations)
+- The upgrade has to land app by app (see the Strategy upgrade option)
 - Business urgency — specific applications need the new framework first
   (security, performance, deployment deadlines)
 - CI pipeline must stay green during migration
@@ -30,8 +29,8 @@ Upgrade entry-point applications first, temporarily multi-targeting shared libra
 - Solution contains .NET Framework projects — use Bottom-Up (multi-targeting
   across the `net4x` ↔ `net8.0+` boundary doesn’t work cleanly for web projects
   with different hosting stacks)
-- Small solution (≤15 projects) with no CI-green constraint — All-At-Once is
-  simpler and faster
+- The upgrade can land as one change — All-At-Once is simpler and faster at
+  any solution size
 - Libraries have heavy use of framework-specific APIs that prevent clean
   multi-targeting
 
@@ -43,24 +42,24 @@ plan.md should be a lightweight task list — not a duplicate of assessment.md.
 
 ### Two-phase structure
 
-**Phase 1: Application upgrades** — upgrade each application to target framework. Libraries get multi-targeting added just before they're needed.
+**Phase 1: Application upgrades** — upgrade each application to target framework. An upgraded application references its libraries on their current TFM directly; a library gets multi-targeting only when it must itself change for the new framework (for example a package version that requires the new TFM) while some consumer still stays on the old one.
 
-**Phase 2: Library consolidation** — remove old framework targets from all libraries; clean up conditional compilation for TFM symbols only. Leave test-mode authentication bypass guards and other non-TFM symbols in place: they remain security controls or application behavior. Carry this exception into the consolidation task, and report any symbol whose purpose is unclear.
+**Phase 2: Library consolidation** — move every library still on the old framework to the target (TFM, packages, API fixes) and remove the old target from any library multi-targeted in Phase 1; clean up conditional compilation for TFM symbols only. Leave test-mode authentication bypass guards and other non-TFM symbols in place: they remain security controls or application behavior. Carry this exception into the consolidation task, and report any symbol whose purpose is unclear.
 
 **Required plan.md content:**
 
 **Strategy declaration:**
 ```markdown
 ### Selected Strategy
-**Top-Down (Application-First)** — Applications upgraded first, libraries multi-targeted temporarily.
-**Rationale**: [Business urgency reason]. Applications on .NET [version], libraries can multi-target cleanly.
+**Top-Down (Application-First)** — Applications upgraded first, libraries move in a second phase.
+**Rationale**: [Business urgency reason]. Applications on .NET [version]; libraries stay on their current target until Phase 2.
 ```
 
-**Application vs library classification** — list applications (with priority order) and libraries that will need multi-targeting.
+**Application vs library classification** — list applications (with priority order) and libraries; mark only the libraries that must multi-target (they must change for the new framework while an old-target consumer remains).
 
 **Application dependency map** — which libraries each application depends on.
 
-**Phase 2 trigger** — when multi-targeting can be removed (typically: all applications upgraded).
+**Phase 2 trigger** — when no consumer needs a library's old target (typically: all applications upgraded).
 
 **Don't duplicate into plan.md:** per-library multi-targeting specs (current → intermediate → final), conditional compilation details, package updates. These are execution-time concerns for task.md.
 
@@ -86,13 +85,14 @@ plan.md should be a lightweight task list — not a duplicate of assessment.md.
    - **Exclude** side-by-side web projects — they stay old-style throughout migration
 
 3. **Upgrade application** (per application, in priority order)
-   - Add multi-targeting to required libraries (done as part of this task
-     or as a preceding task if many libraries are involved)
+   - Reference libraries on their current target; multi-target only a library that
+     must change for the new framework while an old-target consumer remains
    - Upgrade the application TFM and fix issues
    - Each application task includes its library dependencies
 
 4. **Library consolidation** (Phase 2)
-   - Remove multi-targeting from all libraries
+   - Upgrade every library still on the old target (TFM, packages, API fixes) and
+     remove the old target from multi-targeted libraries
    - Clean up conditional compilation — TFM symbols only. A symbol that guards
      something other than a target-framework difference, such as a test-mode
      authentication bypass, is not scaffolding and does not become dead when a
@@ -107,13 +107,13 @@ plan.md should be a lightweight task list — not a duplicate of assessment.md.
 
 - If only one application exists, the plan simplifies to:
   SDK conversion → upgrade app (including libraries) → consolidation
-- If an application has many library dependencies, consider a separate
+- If several libraries must multi-target for one application, consider a separate
   "prepare libraries for {app}" task before the app upgrade task
 - Phase 2 only starts when ALL applications are upgraded
 - Test projects should be updated alongside the application they test
 
-During execution, any task can be broken into subtasks. This plan structure
-defines the **planning** granularity only.
+During execution, any task can be split when its sizing finds evidence to split. This
+plan structure defines the **planning** granularity only.
 
 ---
 
@@ -142,15 +142,15 @@ Note: Adding the second target may require conditional package references or `#i
 
 ### Phase transition
 
-Phase 1 → Phase 2 when ALL applications are upgraded. Don't start removing multi-targeting until no consumers need the old framework.
+Phase 1 → Phase 2 when ALL applications are upgraded. Don't move a library or remove its old target until no consumer needs the old framework.
 
 ---
 
 ## 5. Anti-patterns
 
-**Don't multi-target libraries prematurely** — add multi-targeting only when an application that depends on them is being upgraded.
+**Don't multi-target libraries prematurely** — add multi-targeting only when the library itself must change for the new framework while a consumer still stays on the old TFM. Otherwise the library moves in Phase 2.
 
-**Don't forget Phase 2** — plan must explicitly include library consolidation. Don't leave multi-targeting indefinitely.
+**Don't forget Phase 2** — plan must explicitly include library consolidation. Don't leave libraries on the old target or multi-targeted indefinitely.
 
 **Don't ignore build complexity** — multi-targeted libraries increase build time and create two sets of DLLs. Tests should run against the new framework target.
 

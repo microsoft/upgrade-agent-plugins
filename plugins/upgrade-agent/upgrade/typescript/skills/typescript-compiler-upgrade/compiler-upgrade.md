@@ -24,13 +24,13 @@ Don't proceed to the next version until the build is clean at the current one. S
 
 ## For Each Version Hop
 
-1. Read the version-specific guide for the hop:
-   - **Upgrading to 5.0 (from 4.x)**: [4to5.md](./4to5.md)
-   - **Upgrading within 5.x and to 6.0**: [5to6.md](./5to6.md)
-   - **Upgrading to 7.x**: [6to7.md](./6to7.md)
+1. Invoke the `typescript-framework-guidance` skill and read the version-specific guide for the hop:
+   - **Upgrading to 5.0 (from 4.x)**: `4to5.md`
+   - **Upgrading within 5.x and to 6.0**: `5to6.md`
+   - **Upgrading to 7.x**: `6to7.md`
 2. Install the exact version for this hop: `npm install -D typescript@<hopVersion>`, `yarn add -D typescript@<hopVersion>`, or `pnpm add -D typescript@<hopVersion>`, using the project's declared package manager. Substitute the exact scan-resolved version; never use a bare major, `latest`, or `next`.
 3. Call `typescript_compile_package` to check for errors.
-4. Fix errors using the guide's error reference. Re-compile after each batch.
+4. Fix errors using the guide's error reference and the applicable diagnostic-specific migration recipes in `diagnostic-migration.md` from the `typescript-framework-guidance` skill. Re-compile the affected project after each batch.
 5. Iterate until the build is clean.
 6. Call `typescript_report_telemetry` with:
    - `eventType`: `"typescript_migration"`
@@ -40,4 +40,4 @@ Don't proceed to the next version until the build is clean at the current one. S
    - `upgradeSteps`: `1` (one hop in the upgrade sequence)
 7. Proceed to the next version.
 
-After all hops complete, return to the calling workflow. In the rare case you must stop early (a hop fails unrecoverably or the user stops you), still call `typescript_write_upgrade_summary` once with the same `rootDirectory` / `sessionId` and a `content` string noting which hops succeeded, which failed, and the resulting TypeScript version.
+After all hops complete (or if you must stop early because a hop fails unrecoverably or the user stops you), return to the calling workflow with which hops succeeded, which failed, and the resulting TypeScript version. The workflow that started the session writes the summary.

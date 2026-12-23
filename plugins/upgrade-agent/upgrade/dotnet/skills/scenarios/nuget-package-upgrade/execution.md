@@ -70,10 +70,9 @@ After applying changes for a task:
 
 ## 4. Decomposition hints
 
-Supplement the core decomposition triggers with these scenario-specific breakdown rules:
-- Split per project (or per dependency layer) so a failed upgrade has a small blast radius.
-- When a single breaking change has many usages across files, a research subtask to settle the
-  replacement pattern once (then apply it broadly) is usually worth it.
+Supplement the **Task sizing** rule with these scenario rules. They bind whether the task runs whole or splits:
+- When a single breaking change has many usages across files, settle the replacement pattern once,
+  then apply it broadly — the number of usages is not a reason to split.
 - Keep version-change tasks and code-fix tasks for the same project together — applying the bump
   without the fixes leaves the project non-compiling.
 

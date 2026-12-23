@@ -2,7 +2,7 @@
 
 Hints for tasks that involve test projects or modify projects with test dependents.
 Load this file when test projects are in scope or when modified projects have
-test projects referencing them.
+test projects referencing them. See `common.md` for how hints are used.
 
 ---
 
@@ -14,13 +14,10 @@ the current task
 **Detection**:
 - Find test projects (xUnit, NUnit, MSTest references or `<IsTestProject>true</IsTestProject>`)
 - Check if they reference any project being modified in current task scope
-**Recommendation**: When code moves from old project to new project, test
-references must be updated as part of the same subtask — not deferred.
-Break test updates into a subtask if:
-- Multiple test projects are affected
-- Tests need significant rework (not just reference changes)
-Do NOT leave test projects in a broken state between subtasks.
-**Priority**: MUST
+**Supports**: none. Tests share files and verification with the code they cover.
+**Recommendation**: Update test references and tests in the same task as the
+code they cover, never deferred to a later one. Do not leave test projects in
+a broken state between tasks.
 
 ---
 
@@ -32,7 +29,6 @@ framework version in use
 - Test project references old test framework packages (e.g., MSTest V1,
   old xUnit/NUnit versions)
 - Test runner adapter packages need upgrading for the new TFM
-**Recommendation**: Test framework package upgrades are mechanical but must
-happen alongside or before the TFM change. Include as part of the project's
-upgrade subtask, not as a separate concern.
-**Priority**: SHOULD
+**Supports**: none. This is mechanical work on the same project.
+**Recommendation**: Upgrade the test framework packages alongside or before the
+TFM change, in the project's own task.

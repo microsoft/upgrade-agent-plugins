@@ -49,14 +49,22 @@ baseline included, into that project, and never convert or modify the source pro
 
 ## Wire-Contract Gate
 
-Before any changes, load `migrating-webapi-odata` and apply its wire-contract
-gate, including non-OData endpoints and when this skill is invoked directly.
-Run its cheap applicability check first. Require a recorded scoped PASS or
-evidence-backed NOT APPLICABLE before executing the automatic workflow below.
-If the gate is unavailable or evidence is unknown, STOP.
+Before any changes, check the affected scope for OData (OData or WCF Data Services packages,
+the WCF Data Services framework assembly, `ODataController` or `DataService<T>`, OData routes,
+Atom formatters, custom OData serializers, or `ODataMessageWriter` responses)
+and, when OData is present or unknown, load `migrating-webapi-odata` and apply
+its wire-contract gate to that OData scope, including when this skill is invoked
+directly. Run its cheap applicability check first. Require a recorded scoped PASS
+or evidence-backed NOT APPLICABLE before executing the automatic workflow below
+for that scope. If the gate is unavailable or OData evidence is unknown, STOP.
 On STOP, follow the gate's preservation and in-place replanning instructions
 instead of converting the Framework host. An approved preservation task is
 separate from this automatic conversion workflow.
+
+JSON/XML responses without OData do not take that gate; Baseline Capture below
+holds them to `migrating-mvc-content-negotiation`'s Serialization Naming Inventory
+and response baseline. Unknown external consumers do not block this work; keep
+the response shape and verify it against the baseline.
 
 This prerequisite runs before project retargeting, not at the controller phase,
 and is independent of the just-in-time satellite loading schedule below.
@@ -97,7 +105,8 @@ that needs them — not all upfront.
    budget matters; load only what the current step requires.
 3. **If a satellite is not available** — proceed with caution, note the gap, apply
    general knowledge, and flag areas requiring manual review. This fallback does
-   not apply to `migrating-webapi-odata`: if that prerequisite is unavailable, STOP.
+   not apply to `migrating-webapi-odata` for an OData scope: if that prerequisite is
+   unavailable, STOP that scope.
    It also does not apply to `migrating-mvc-content-negotiation` for JSON endpoints:
    if unavailable, STOP before changing serializer or controller registrations;
    for an in-place host this also means before project retargeting or dependency removal;
@@ -125,7 +134,8 @@ that needs them — not all upfront.
 ## Migration Steps
 
 These steps apply to both modes. In-place executes them sequentially.
-Side-by-side splits them across tasks — see [side-by-side.md](side-by-side.md).
+Side-by-side runs them across the scaffold and migrate tasks, each sized at execution time —
+see [side-by-side.md](side-by-side.md).
 
 ---
 
@@ -137,7 +147,7 @@ If the prerequisite is unavailable or its source evidence is unknown, STOP and
 keep the current host, serializer, and dependencies intact; follow the preservation
 and recording instructions in Loading Rules. This applies to both migration modes.
 
-Reuse the wire gate's endpoint inventory and evidence record. The gate's
+When the OData gate applies, reuse its endpoint inventory and evidence record. The gate's
 consumer/protocol/formatter fields extend this baseline; they do not replace
 the status, auth, and header checks below. Capture one combined inventory:
 the gate uses it for the compatibility decision and this phase uses it for
@@ -191,8 +201,10 @@ both adopt Core web defaults. Unknown naming behavior requires resolution, not
 a successful build as evidence of compatibility.
 
 - Create `Program.cs` with minimal `WebApplication` host — no features, stub only
-- Wire `app.MapGet("/health", () => "ok")` as a smoke test endpoint
-- Verify: `dotnet build` succeeds, `dotnet run` starts, stub endpoint returns 200
+- Wire `app.MapGet("/health", () => "ok")` inside `if (app.Environment.IsDevelopment())`,
+  marked `// validation-only`, as a smoke test endpoint
+- Verify: `dotnet build` succeeds, `dotnet run -- --environment Development` starts, stub
+  endpoint returns 200 (it is not mapped outside Development)
 
 **Gate**: App starts and responds. This is the "green field confirmed" gate.
 Do not add any features until this is green — a broken host wastes all subsequent work.
@@ -283,16 +295,17 @@ All services registered (stubs acceptable for System.Web-dependent ones).
 > - `migrating-mvc-model-binding` if: `UsesCustomModelBinders`, `UsesFromUri`
 
 > **In Side-by-Side mode**: This phase is the repeating migration unit.
-> Each unit = one controller group (by feature area) + associated filters + models.
+> Each unit = one controller + its filters + models; controllers that cannot be routed separately form one unit.
 > Complete and validate each unit before starting the next.
 > See Mode Reference section for unit ordering guidance.
 >
 > **Controller triage** (before creating units): Read each controller file to
 > assess complexity — constructor dependencies, auth requirements, action count,
 > use of complex features (child actions, custom filters, model binders), and
-> any other signals that indicate migration difficulty. Group by feature area
-> (folders, naming, areas). Order: simplest first, auth-dependent last.
-> Complex controllers with many dependencies should be their own unit.
+> any other signals that indicate migration difficulty. Note each controller's feature area
+> (folders, naming, areas) to keep related units next to each other. Order: simplest first,
+> auth-dependent last.
+> A complex controller is still one unit; its size is not a reason to merge or split it.
 >
 > **Per-unit dependency discovery** (when starting each unit): Use
 > `get_code_dependencies` on the controller(s) in the current unit to discover

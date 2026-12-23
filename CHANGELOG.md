@@ -4,6 +4,35 @@ All notable changes to the upgrade-agent plugin are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.1.1061] - 2026-12-22
+
+### Added
+
+- **Skills**: Added a Native AOT and trimming compatibility scenario for .NET 8 and later, with a supporting skill for resolving trim and AOT warnings.
+- **Skills**: Added a skill that covers the breaking changes between .NET 8, 9, 10 and 11, and extended the EF Core (9 to 11) and C# (13 to 15) upgrade guidance to match.
+- The upgrade tools now work with MCP clients that use the 2026-07-28 protocol, including MCP Apps and repository discovery.
+
+### Changed
+
+- **Skills**: Updated the TypeScript and JavaScript extender to 0.2.0, which reorganizes its upgrade skills and adds dedicated install, compile, build, dependency scan and framework guidance skills.
+- **Skills**: OData wire-format checks now apply only to projects that use OData, so JSON-only web apps are no longer held up by them.
+- Tasks are now sized once and split only when there is evidence for it. Upgrades between modern .NET versions default to the All-at-Once strategy.
+- Validation scripts are now reusable, report a clear pass, fail or blocked result, and keep logs and scratch files out of the repository.
+- The agent enters the upgrade workflow more reliably in autopilot mode, and no longer overrides the model for its sub-agents unless you ask it to.
+- .NET assessments use refreshed API and package data for .NET 9, 10 and 11.
+- HTML analysis reports now bundle their scripts and styles instead of loading them from public CDNs.
+- The plugin manifest now points to the Microsoft pre-release license terms in `LICENSE.md` instead of declaring MIT.
+
+### Fixed
+
+- The MCP servers no longer fail to start when `APPMOD_DISABLE_TELEMETRY` is set to a value such as `1` or `yes`.
+- The project dependency order is now built from the project files on disk, so projects no longer go missing from it partway through an upgrade.
+- An interrupted save no longer corrupts the scenario state file.
+- Fixed color contrast, keyboard navigation and screen reader labels in the upgrade dashboard.
+
+### Security
+
+- Repository revisions, NuGet feed URLs and other untrusted input are now validated before being passed to Git and other child processes.
 ## [1.1.946] - 2026-12-04
 
 ### Added

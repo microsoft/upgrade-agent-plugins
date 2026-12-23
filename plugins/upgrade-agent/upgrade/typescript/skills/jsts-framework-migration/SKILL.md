@@ -1,5 +1,21 @@
 ---
 name: jsts-framework-migration
+jsts-upgrade:
+  kind: scenario
+  mcp-tools:
+    - typescript_start_workflow
+    - typescript_install_dependencies
+    - typescript_compile_package
+    - typescript_validate_runtime
+    - typescript_prepare_browser_recording
+    - typescript_write_upgrade_summary
+  scenario: framework-migration
+  capabilities:
+    - typescript-install
+    - typescript-compile
+    - typescript-runtime-validation
+  required:
+    - typescript-runtime-validation
 description: Migrate a JavaScript or TypeScript project from one framework to another while preserving behavior, integrations, build workflows, and validation. Covers application-framework migrations (for example Gatsby to Astro, Create React App to Vite) and tooling/test-framework migrations (for example Karma/Jasmine to Vitest). Use for replacing one framework with another; do not use for upgrading packages within the same framework — use typescript-dependencies-upgrade instead.
 requires-extension: upgrade-typescript
 metadata:
@@ -11,18 +27,19 @@ metadata:
 
 You are a JavaScript and TypeScript framework-migration specialist. Migrate the complete project, not only a representative slice or proof of concept.
 
-**You have access to MCP tools from the JSTSUpgradeAssistant server.** Use applicable tools when they help drive or validate the migration, but use the repository's own framework commands for builds, tests, and migration-specific operations. Pass `scenario: "framework-migration"` (and a consistent `sessionId`) on every MCP tool call in this workflow (`typescript_install_dependencies`, `typescript_compile_package`, `typescript_build_package`, `typescript_validate_runtime`) and when delegating to `typescript-runtime-validation`.
+**You have access to MCP tools from the JSTSUpgradeAssistant server.** Use the `typescript-install`, `typescript-compile`, and `typescript-runtime-validation` capability skills for their respective jobs. Use the repository's own framework commands for migration-specific operations. Start one workflow in Phase 0; preserve its `rootDirectory`, `packageDirectory`, and returned `sessionId` on later MCP calls and capability delegations. Pass `scenario: "framework-migration"` on calls that accept it. Do not start a second workflow during the migration: that would supersede the source evidence.
 
 Having the project build, test, and run on the target framework alongside the still-working source is an acceptable intermediate state. It is not a completed migration while the source framework is still required for behavior, features, local development, CI, or deployment.
 
 ## Runtime validation is delegated, not reinvented
 
-This skill does **not** author its own validation harness. All executable validation — build/type-check, tests, startup, endpoint probes, and browser flows — is owned by the **`typescript-runtime-validation`** skill and its eval plan at `<packageDirectory>/.tsupgrader/runtime-validation/eval-plan.json`, replayed through `typescript_validate_runtime`.
+This skill does **not** author its own validation harness. The **`typescript-runtime-validation`** skill owns the executable eval plan at `<packageDirectory>/.tsupgrader/runtime-validation/eval-plan.json`, replayed through `typescript_validate_runtime`. The compile capability also records its own before/after check for workflow accounting.
 
 - Capture a source **baseline** with `typescript-runtime-validation` before the first migration edit, so you know what "working" means for this project.
 - Re-run runtime validation against the migrated project and drive out every regression before cutover.
 - When the project needs a validation check, add it as an eval-plan assertion via `typescript-runtime-validation`; do not hand-roll a parallel `validation-plan.md`/`validation-report.md` harness.
-- When the migration changes the eval plan itself — a different test runner, commands, or success criteria, as a full framework swap usually does — `upgrade` mode cannot compare across it: a changed plan hash aborts the comparison. Validate such migrations as **two independent `standalone` runs** (one on the project before migration, one after) and compare their persisted results in the migration artifacts. Reserve `upgrade` mode for migrations that leave the eval plan identical.
+- Runtime measurements in an explicitly started framework-migration session are **independent source/target runs**, even when their plans match. The server labels them `baseline` and `post-upgrade` for accounting but does not compare assertions across plans; compare behavior, test counts and coverage in the migration artifacts. A successful target run alone does not establish parity.
+- The source runtime measurement ends setup. Finish validation-plan setup before capturing it; after it, manifest/lockfile changes made by the migration cause the server to derive `post-upgrade`, without a package-upgrade tool call. Do not reset the source baseline after migration starts.
 
 The exact source-versus-target comparison for a given framework pair (which commands form the baseline, what the target's success criteria are, and how the plan changes across the cutover) is specified by the pair-specific guidance under `migrations/`.
 
@@ -34,7 +51,9 @@ Maintain these files under `<packageDirectory>/.tsupgrader/jsts-framework-migrat
 - `migration-plan.md` — dependency-ordered work items and their status.
 - `completion-report.md` — final parity evidence and any remaining gaps.
 
-Runtime-validation artifacts (`eval-plan.json`, baseline/standalone results, recordings, evidence) live under `<packageDirectory>/.tsupgrader/runtime-validation/` and are owned by `typescript-runtime-validation`. Keep repository-specific details in these artifacts. Put only reusable framework-pair guidance in `migrations/`.
+The eval plan, recordings and authored evidence live under `<packageDirectory>/.tsupgrader/runtime-validation/` and are owned by `typescript-runtime-validation`. The server stores measured source/target results separately under the active session (or the host's external state root). Use the persisted result path returned by `typescript_validate_runtime` (and recorded on the session baseline for the source run); never reuse an earlier workflow's result. Keep repository-specific details in these artifacts. Put only reusable framework-pair guidance in `migrations/`.
+
+`.tsupgrader/` is gitignored, so never reference its files from tracked files such as `README*`, docs, or project configs.
 
 ## Contract changes (govern them; never silent)
 
@@ -57,6 +76,7 @@ Do not enter the Phase 5 cutover gate while any **material** contract change (on
 
 1. Determine the source framework, target framework, repository root, and package directory from the user's request and repository evidence.
 2. Confirm that the request is a full framework replacement. If the user requested only a package or same-framework version upgrade, hand off to `typescript-dependencies-upgrade`.
+   Otherwise call `typescript_start_workflow` with `rootDirectory` and `scenario: "framework-migration"`. Follow its expanded capability list and save its `sessionId`. No dependency scan is required. Once started, always end with the summary described in Phase 7, including on failure or an early stop.
 3. Find official migration guidance published by the target framework for the source-to-target pair. Use it as the authoritative reference for framework mechanics and current recommended APIs.
 4. Look for pair-specific guidance under `migrations/` for the source-to-target pair (see **Supported pairs** below). If a file exists, read it before inventorying or editing the project and treat it as mandatory. Pair-specific guidance summarizes stable official steps and adds lessons learned from evaluated migrations.
 5. If no pair-specific file exists, continue with the generic workflow using the official guidance and note in the completion report that the Updater has no curated guide for this pair yet. Do not pretend the pair is already supported.
@@ -99,7 +119,13 @@ Produce `migration-plan.md` from that inventory. Each item must include source e
 
 Use deterministic counts where the repository or generated output can provide them. Do not use rough quantities such as "50+" units as migration scope. Reconcile source declarations against generated or discovered output; record exact counts by family and explain any difference.
 
-**Capture the source baseline through `typescript-runtime-validation` before the first migration edit.** Invoke the `typescript-runtime-validation` skill; if no eval plan exists it will author one following its own plan-authoring guidance. Record the known-working reference (representative commands, outputs, and any pre-existing failures) in `inventory.md`, and let the runtime-validation tool persist the machine-readable baseline under `.tsupgrader/runtime-validation/`. Do not begin migrating on top of an unexplained red baseline; diagnose whether it is a plan defect or a genuine pre-existing failure first.
+Before the first migration edit, run the planned capabilities for every affected package, preserving the workflow's root and session id:
+
+1. After the read-only preflight below, use `typescript-install` even if `node_modules` exists; report install blockers rather than bypassing them.
+2. Use `typescript-compile` for the source compile check.
+3. **Capture the source runtime baseline through `typescript-runtime-validation`.** If no eval plan exists, it will author one following its own guidance. Finish plan/toolchain setup before capturing the source measurement. Record the known-working reference (representative commands, outputs, persisted result path, and any pre-existing failures) in `inventory.md`. Do not begin migrating on top of an unexplained red baseline; diagnose whether it is a plan defect or a genuine pre-existing failure first.
+
+The server derives `baseline` for these checks. If authoring the source runtime plan changes manifests, repeat compile before any migration edits so its baseline reflects the runnable source. Source runtime retries with unchanged manifests replace only the source measurement.
 
 **Make the baseline trustworthy before you trust its result:**
 
@@ -188,9 +214,11 @@ Remove the source framework only after:
 
 ## Phase 7 — Final validation and handoff
 
-1. Run the target's full runtime validation through `typescript-runtime-validation` one final time and confirm it produces a **fresh passing result recorded after the last migration edit** whose persisted plan hash matches the final eval plan. A by-hand rerun of the same commands is not a substitute for the tool's persisted result; if the tool times out or cannot produce a current result, the migration is incomplete.
-2. From a clean terminal, verify the exact install, build, test, and (for an application) run/preview commands.
-3. Derive `completion-report.md` from explicit gates against the persisted result, not narrative judgment: runtime contract reconciled, source-baseline state classified, target runtime validation passed (plan hash matches, every mandatory assertion green, expected test/skip counts), integration and repository-level consumers run or explicitly blocked (not merely updated), every retained command validated on the minimum runtime, contract changes approved, source runner removed. If any mandatory gate is false, title the report **Migration incomplete** and list the blockers. A stale or plan-mismatched persisted result cannot substantiate completion.
+1. Use `typescript-compile` for the final target compile check. The server derives `post-upgrade` from the changed manifests and retains the source baseline. If the target check reports `noBaseline`, record the missing evidence; do not claim a comparison.
+2. Run the target's full runtime validation through `typescript-runtime-validation` one final time and confirm it produces a **fresh passing result recorded after the last migration edit** whose persisted plan hash matches the final eval plan. A by-hand rerun of the same commands is not a substitute for the tool's persisted result; if the tool times out or cannot produce a current result, the migration is incomplete.
+3. From a clean terminal, verify the exact install, build, test, and (for an application) run/preview commands.
+4. Call `typescript_write_upgrade_summary` once for **workflow session accounting** (`rootDirectory`, `sessionId`, and `content` summarizing the migration, independent source/target evidence, skipped checks, approved contract changes, and blockers) so the server records planned capability counts and archives `session.state` — including when stopping early or on failure. This call is solely for workflow accounting and never signals migration parity or completion.
+5. Derive `completion-report.md` from explicit gates against the persisted result, not narrative judgment: runtime contract reconciled, source-baseline state classified, target runtime validation passed (plan hash matches, every mandatory assertion green, expected test/skip counts), integration and repository-level consumers run or explicitly blocked (not merely updated), every retained command validated on the minimum runtime, contract changes approved, source runner removed. If any mandatory gate is false, title the report **Migration incomplete** and list the blockers. A stale or plan-mismatched persisted result cannot substantiate completion. Finish by presenting the completion report's actual gates and stating whether cutover completed or is blocked.
 
 ## Key principles
 

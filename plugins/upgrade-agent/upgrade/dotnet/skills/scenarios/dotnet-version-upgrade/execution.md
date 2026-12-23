@@ -12,7 +12,7 @@ Supplements the executor's core task-execution steps — does not replace them.
 > | 2 | Stub Marker Format | Consistent comment format for all generated stubs |
 > | 3 | Decomposition Rules | Stub discovery, stub resolution, package replacement research |
 > | 4 | Multi-Targeting Mechanics | MSBuild conditions for package references and API calls |
-> | 5 | Tasks Breakdown Hints | Per-flavor decomposition hints for complex tasks |
+> | 5 | Tasks Breakdown Hints | Per-flavor hints that inform task sizing |
 > | 6 | Test Baseline Tasks | (Optional) Driving pre/post-upgrade test safety-net via dotnet-test |
 
 ---
@@ -35,7 +35,8 @@ every rule instance with its file, line, and snippet, filtered by the scope you 
 
 Query assessment data for every task that modifies projects — SDK-style
 conversion, TFM upgrade, scaffold, migrate, and remaining project tasks.
-Skip only for prerequisites and final validation.
+Skip only for prerequisites and final validation. In a subtask whose `task.md` has an
+`## Inherited from split` section, query only what those findings do not already cover.
 
 ### What to query
 
@@ -65,7 +66,26 @@ Enrich `task.md` with per-project findings:
   (e.g., EF6, Autofac, OWIN, System.Web usage patterns) that affect how
   the work should be done
 - **Package actions** — packages that need version bumps, replacements, or
-  removal, with the assessment's recommended target versions
+  removal, with the assessment's recommended target versions. Take versions the user chose
+  (recorded in `plan.md`, the confirmed upgrade options or `task.md`) first, then the
+  assessment's; for one neither resolves, or that restore rejects, call
+  `get_supported_package_version`. Never query feed REST endpoints by hand or read versions
+  or support dates from web pages.
+- **Project settings** — keep explicit project and build properties as they are (for example
+  `LangVersion`, `AnalysisLevel`, `Nullable`, `TreatWarningsAsErrors`, analyzer and warning
+  settings) unless a confirmed upgrade option changes them. Change one only
+  when the new target framework does not build without it, and record why.
+- **Container images** — when the task updates a Dockerfile's .NET base-image tags, use only
+  tags confirmed to exist (`https://mcr.microsoft.com/v2/<repository>/tags/list`); never
+  construct one from a pattern. If the registry cannot be reached, keep the variant the file
+  already uses and change only the version.
+- **Modern .NET version breaking changes** — when upgrading a project already on .NET Core or
+  .NET 5+ to `net9.0`, `net10.0`, or `net11.0` (not `.NET Framework` migrations), load
+  `resolving-dotnet-version-breaking-changes` (`get_instructions(kind='skill', query='resolving-dotnet-version-breaking-changes')`)
+  to check non-API, silent-runtime, hardware, container, SDK, and security-critical changes for
+  the crossed major versions alongside the assessment (plus `upgrading-ef-core-versions` when EF
+  Core or `Microsoft.Data.Sqlite` packages are present, and `modernizing-csharp-version` on C#
+  compiler errors).
 
 ### Why this matters
 
@@ -146,17 +166,13 @@ After each project conversion:
 - Build the solution to verify no regressions
 - If the project used `packages.config`, verify restored packages match
 
-### Task decomposition
+### Sizing SDK-style conversion
 
-**If only 1-3 projects need SDK-style conversion**:
-- Handle as a single task with sequential per-project conversion
-
-**If 4+ projects need conversion**:
-- Break down by dependency tier (same tiers used in bottom-up strategy):
-  - Subtask per tier, each converting all projects in that tier
-  - Build validation after each tier completes
-- Alternatively, if all projects are independent (flat dependency graph),
-  group into batches of 3-5 projects per subtask
+SDK-style conversion is tool-driven and repeats one mechanical change per project, with a build
+after each, so the number of projects is not a reason to split: convert them all in one task, in
+the order above. A project whose conversion needs its own design — WCF service hosting, custom
+imports or targets, an in-place web project — can be evidence for "mostly different context"
+or "a risky part" under the generic **Task sizing** rule.
 
 ### Validation after SDK-style conversion
 
@@ -190,7 +206,9 @@ so they can be reliably discovered later via grep.
 - `STUB:api` — stub generated for a changed/removed BCL API (Unsupported API Handling option)
 - `types:` — lists the stubbed types in this file
 - `replacement:` — `unknown` if no replacement identified yet, or the target API name
-- `task:` — the task ID that created the stub (for traceability)
+- `task:` — the task that resolves the stub: the `{taskId}.NN-resolve-stubs` follow-up its creating
+  task registers (see Stubs this task creates), or the creating task for a stub left as open
+  follow-up work
 
 Place the marker as the **first line** of each stub file. If adding stub types
 inline within an existing file, place the marker directly above the stub class/method.
@@ -217,7 +235,7 @@ actually run; a build or HTTP success code alone does not establish preservation
 ### Example
 
 ```csharp
-// STUB:package OldLib.Compression | types: FastCompressor, CompressionOptions | task: 02-leaf-libs
+// STUB:package OldLib.Compression | types: FastCompressor, CompressionOptions | task: 02-leaf-libs.01-resolve-stubs
 namespace OldLib.Compression;
 
 /// <summary>Stub — provides compilable surface for FastCompressor while replacement is researched.</summary>
@@ -242,9 +260,9 @@ The source code is the source of truth.
 
 ## Section 3: Decomposition Rules
 
-The decomposition assessment checks for `## Decomposition Rules` in loaded skills.
-These rules supplement the core decomposition
-triggers — they fire in addition to, not instead of, the system triggers.
+Supplement the generic **Task sizing** rule with these scenario rules. What must stay together, the
+order of the work and the skills to pin bind whether the task runs whole or splits; evidence a rule
+describes feeds the sizing decision and splits nothing on its own.
 
 ### Stub Discovery at Task Start
 
@@ -259,46 +277,36 @@ grep -r "// STUB:" --include="*.cs" {projectPath}
 If stubs are found in any affected project:
 1. List them in `task.md` under a `## Stubs Found` heading (file path, marker line)
 2. These stubs become part of the task's scope
-3. Apply the Stub Resolution decomposition trigger below
+3. Resolve them as described below
 
-If no stubs found, proceed normally — no decomposition needed for stubs.
-
-### Stub Resolution Tasks
+### Stub Resolution
 
 **Trigger**: A task's scope includes projects containing `// STUB:` markers
 (discovered via grep above), OR a task was explicitly created to resolve stubs.
 
-**Always decompose** when stub resolution is part of a task's scope. Each stub file
-or group of related stubs becomes its own subtask chain:
+Resolve stubs inside the task that finds them. For each stub, or group of stubs from the same
+package or API surface:
+- Identify the replacement package or API (see **Package Replacement Research**) and evaluate
+  its API surface against the stubbed interface; record the approach in `task.md`
+- Remove the stub file, add the replacement package reference or implement the replacement code
+- Update all files that consumed the stubbed types — this may touch multiple projects if the
+  stub was in a shared library
+- Build the affected project(s) and all dependents, run the tests covering the replaced
+  functionality, and confirm no references to the stub remain
+- If no viable replacement is found, report to the user — do not guess
 
-```
-{parentTaskId}/
-  {id}.01-research-{stub-name}     (discover replacement: alternative package, API pattern, or rewrite approach)
-  {id}.02-implement-{stub-name}    (replace stub with real code, update all consuming files)
-  {id}.03-validate-{stub-name}     (build + test, confirm no regressions)
-```
+**Stubs this task creates.** Under a confirmed *Defer Resolution* or *Defer Complex Changes*
+option, finish and review the task's own work, then have one follow-up subtask registered —
+`{taskId}.NN-resolve-stubs` — that lists every stub this task created (file, marker, missing package
+or API, what it waits on), and set each marker's `task:` field to that subtask. Never one subtask per
+stub. Leave out a stub that waits on something outside the repo, such as a package with no release
+for the target yet: record it in `progress-details.md` as open follow-up work, and keep it in the
+final report.
 
-**Research subtask** scope:
-- Identify replacement package or API
-- Evaluate API surface compatibility with the stubbed interface
-- Document approach in `task.md` before proceeding to implementation
-- If no viable replacement found, report to user — do not guess
-
-**Implementation subtask** scope:
-- Remove stub file
-- Add replacement package reference (if applicable) or implement replacement code
-- Update all files that consumed the stubbed types
-- May touch multiple projects if the stub was in a shared library
-
-**Validation subtask** scope:
-- Build the affected project(s) and all dependents
-- Run tests covering the replaced functionality
-- Confirm no remaining references to the stub file
-
-**Grouping**: If multiple stubs come from the same package or relate to the same
-API surface, group them into a single research → implement → validate chain
-rather than creating separate chains per stub.
-
+A stub group whose replacement bounded research cannot identify is evidence for "scope you
+cannot list" — split off the discovery for that group only. A user choice between replacements
+that changes what must be done is an open decision. Never create a subtask that only builds or
+tests another subtask's work.
 ### Package Replacement Research
 
 **Trigger**: the **Package actions** recorded during Research (Section 0) list a
@@ -322,7 +330,7 @@ descriptions name the packages they migrate, so a paraphrase may fall below the
 match threshold. If the id returns nothing, query the types the code uses — a
 skill may cover the same API under a successor package's name.
 
-Open a research subtask only when nothing matches. The ranker returns its best
+Research the replacement yourself only when nothing matches. The ranker returns its best
 candidate whenever one clears the threshold, so confirm the result names the
 package in hand before treating it as a hit. Then:
 1. Search NuGet for packages providing the same namespace/types
@@ -331,8 +339,8 @@ package in hand before treating it as a hit. Then:
 4. If several candidates exist, record the trade-offs in `task.md` and take the
    closest API-compatible one (or ask the user in Guided mode)
 
-On a match, write the skill's name as a `#skill:` pin in the subtask description
-instead. A pin attaches to the task it is written on and nothing below it, so
+On a match, write the skill's name as a `#skill:` pin in `task.md` instead. A pin
+attaches to the task it is written on and nothing below it, so if the task is split,
 restate it on every subtask touching the replaced package's call sites.
 
 ---
@@ -381,9 +389,10 @@ replacement is *complex* (requires research or architectural changes).
 
 ## Section 5: Breakdown Hints
 
-Breakdown hints are evaluated at **execution time** when assessing whether a
-task needs decomposition. They provide scenario-specific decomposition signals
-and recommendations that supplement the core decomposition triggers.
+Breakdown hints are read at **execution time**, when the task is sized. Each names the
+**Task sizing** criterion it can be evidence for (or none), where to cut if a split is
+justified, what stays together, and ordering inside a task. A hint never splits a task on
+its own.
 
 **Progressive disclosure**: Hints are organized by project flavor. Only load
 the hint file(s) relevant to the current task's scope.
@@ -399,21 +408,19 @@ the hint file(s) relevant to the current task's scope.
 
 ### How to Use
 
-1. During scope inventory (the decomposition-assessment step), identify which
-   project flavors are in the current task's scope
+1. During research, identify which project flavors are in the current task's scope
 2. Load only the matching hint files from the table above
-3. Evaluate each hint's detection conditions
-4. Record results in `breakdown-context.md`
-5. Use triggered hints to inform subtask structure
+3. Check each hint's detection conditions against your research
+4. Use matching hints as evidence and cut guidance for the sizing decision
 
 **Tool**: Use `get_code_dependencies(projectPath, filePath)` during task research
 to get a Roslyn-based dependency graph for any controller, class, or view.
-This is especially useful when breaking down web migration tasks — it reveals
-what each controller depends on (DI services, views, packages, project references)
-so subtasks can be scoped accurately.
+This is especially useful when sizing web migration tasks — it reveals
+what each controller depends on (DI services, views, packages, project references),
+which shows where context actually diverges.
 
 Custom skills can contribute additional hints using the `provides: task-breakdown-hints`
-protocol — evaluated by the `TaskBreaker` worker, or by the `task-execution` skill on
+protocol — read by `TaskExecutor` and `TaskBreaker`, or by the `task-execution` skill on
 single-agent hosts that ship it instead.
 
 ---

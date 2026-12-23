@@ -110,8 +110,9 @@ Confirms upgrade options (including strategy) and creates the plan:
 Executes the upgrade tasks using the executor's core task-execution steps:
 - Reads execution constraints from scenario-instructions.md (distilled during planning)
 - Follows plan.md task order (which encodes the strategy structure)
-- Decomposition rules in execution.md supplement the core execution steps
-  (stub resolution subtasks, package replacement research, multi-targeting mechanics)
+- Decomposition rules in execution.md supplement task sizing: their ordering, keep-together and
+  pin rules bind; their evidence splits nothing on its own (stub resolution, package replacement
+  research, multi-targeting mechanics)
 
 ## Success Criteria
 

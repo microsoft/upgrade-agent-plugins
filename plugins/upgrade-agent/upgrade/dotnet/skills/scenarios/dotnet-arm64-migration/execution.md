@@ -180,10 +180,9 @@ compilation. That is the cross-compile Gate's job in [validation.md](validation.
 
 ## 8. Decomposition hints
 
-Supplement the core decomposition triggers with these scenario-specific breakdown rules:
+Supplement the **Task sizing** rule with these scenario rules. They bind whether the task runs whole or splits:
 - Keep the `0012` interop cleanup and the dependent `0001` platform-target removal **in order** —
   never apply `0001` before the interop it depends on is gone.
-- Split per project (or per dependency layer) so a failed fix has a small blast radius.
 - Group a package's bump and the code fixes its API change implies into the same task — a bump
   without the fixes leaves the project non-compiling.
 

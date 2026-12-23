@@ -6,7 +6,23 @@ Angular projects have specific upgrade requirements due to the framework's tight
 
 ## TypeScript Compatibility
 
-Angular does **not** yet support TypeScript 7. If the scan reports `typeScriptMigrationNeeded: true`, **cap the TypeScript upgrade at TypeScript 6**. Do NOT proceed to TypeScript 7. Upgrade Angular first, then TypeScript — `ng update` manages the TypeScript version at each hop. When the TypeScript migration phase runs, follow the TypeScript 6 guide ([5to6.md](../typescript-compiler-upgrade/5to6.md)); its `moduleResolution: "bundler"` / `exports`-map fixes are especially common with Angular's package `exports`.
+Angular does **not** yet support TypeScript 7. If the scan reports `typeScriptMigrationNeeded: true`, **cap the TypeScript upgrade at TypeScript 6**. Do NOT proceed to TypeScript 7. Upgrade Angular first, then TypeScript — `ng update` manages the TypeScript version at each hop. When the TypeScript migration phase runs, follow the TypeScript 6 guide ([5to6.md](./5to6.md)); its `moduleResolution: "bundler"` / `exports`-map fixes are especially common with Angular's package `exports`.
+
+### Angular 22 migration audit
+
+Before completing a hop to Angular 22, apply these conditional checks in addition to running its schematics:
+
+- **Compiler prerequisite:** Angular 22 requires TypeScript 6.0 or newer. Treat this as a hop gate: align `typescript`, `@angular/compiler-cli`, and the installed build tools before building, and block the Angular 22 hop if the workspace cannot use TypeScript 6.
+- **Change detection runtime default:** Components whose `changeDetection` is omitted now use `OnPush`. Audit such components and their runtime tests; specify `ChangeDetectionStrategy.Eager` where the application must preserve the previous eager behavior.
+- **HTTP runtime default:** `FetchBackend` is now the default `HttpBackend`. Audit interceptors, tests, SSR, and progress-dependent requests; applications that require upload progress must configure `provideHttpClient(withXhr())` to retain the XHR backend.
+- **Router runtime default:** `paramsInheritanceStrategy` now defaults to `always`. Audit nested-route parameter consumers and set it to `emptyOnly` where the previous inheritance behavior is required.
+- **Browser runtime behavior:** Incremental hydration is now the default. Exercise SSR hydration paths and explicitly resolve any application-specific incompatibility before accepting the hop.
+- **Styles and animations:** Angular can remove host-associated styles that appear unused, which can affect non-Angular DOM or styles outside `ViewEncapsulation.Emulated`; leave animations can also affect more than the removed element. Audit these cases in deployed runtime flows.
+- **Removed core APIs:** Replace `ChangeDetectorRef.checkNoChanges` in tests with `fixture.detectChanges()`, replace `createNgModuleRef` with `createNgModule`, and replace `ComponentFactoryResolver`/`ComponentFactory` usage by passing component classes to APIs such as `ViewContainerRef.createComponent` or using `createComponent`.
+- **Removed integrations:** Replace `provideRoutes()` with `provideRouter()` or the `ROUTES` multi-token; provide an application-owned replacement for Hammer.js integration; and, in AngularJS hybrid applications, replace `getAngularLib`/`setAngularLib` with `getAngularJSGlobal`/`setAngularJSGlobal`.
+- **Source and type changes:** Ensure the second `ApplicationRef.bootstrap` argument is non-null; update `AnimationCallbackEvent.animationComplete` consumers for its changed signature; bind forms `min`/`max` validators with numbers or `null`, not strings; handle `TitleStrategy.getResolvedTitleForRoute` as `string | undefined`; and add the required `currentSnapshot` third argument to `CanMatchFn` and `CanMatch` implementations. The `CanMatch` change is type/interface conformance—the router already supplied the argument at runtime.
+- **Templates and compiler diagnostics:** Audit `data-*` attributes that were used as input/output bindings, duplicate input/output/model bindings, template variables named `in`, and elements matching multiple selectors; these now fail or no longer bind as before. Angular optional chaining now returns `undefined` and narrows nullable values, so review affected expressions and any newly reported `nullishCoalescingNotNullable` or `optionalChainNotNullable` diagnostics; `ng update` may temporarily disable those diagnostics while code is migrated.
+- **Legacy styles:** Audit projects that rely on legacy Shadow CSS selectors or encapsulation polyfills, which Angular 22 removed, and migrate those styles before completing the hop.
 
 ## Nx workspaces (`nx.json` present)
 

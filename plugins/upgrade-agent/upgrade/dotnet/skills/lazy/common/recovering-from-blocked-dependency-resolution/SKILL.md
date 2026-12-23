@@ -43,7 +43,7 @@ index), "unauthorized", "credentials", or a private feed URL in the error.
 
 `get_supported_package_version` for the project's target framework — not the latest version, and
 not a version you recall. If it returns a version, use exactly that. A package that a confirmed
-**Package Family Versions** choice keeps on a major version stays on it: the tool answers with the
+**Package Family Versions** choice keeps on a major version stays on it: the tool can answer with the
 target framework's newest major, so use its answer only when it is on the kept major, and
 otherwise report the blocker (step 5).
 
@@ -87,7 +87,7 @@ goes to step 5. These are
 the only two forms a reviewer recognises; inventing a third marker shape reads as unmarked.
 
 Place it as the first line of the stub file, or directly above the stub type in an existing file,
-and raise the resolution subtask the scenario requires. Unmarked stand-in code is a defect, not a
+and list it in the one follow-up subtask the scenario has the task register for its stubs. Unmarked stand-in code is a defect, not a
 stub — a reviewer will flag it as a Substituted finding.
 
 ### 5. Report the blocker
@@ -107,7 +107,7 @@ discovered weeks later, in someone else's code, and costs far more.
 - Pick a version number because it looks plausible, is the latest you know of, or matches a
   sibling project. If no tool returned it this session, it is invented.
 - Hand-write types, methods, or a namespace standing in for a package you could not restore,
-  without the `// STUB:package` marker and its resolution subtask.
+  without the `// STUB:package` marker and its follow-up subtask.
 - Stub a package because a feed was unreachable or unauthenticated. The marker does not convert a
   feed outage into an authorized gap — it only makes an authorized one visible.
 - Remove a `PackageReference` to make a restore succeed, when the task never asked you to drop

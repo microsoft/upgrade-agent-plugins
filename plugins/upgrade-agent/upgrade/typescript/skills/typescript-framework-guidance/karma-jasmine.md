@@ -75,7 +75,7 @@ Search specs and the Karma/Jasmine config for these. Most surface at test time, 
   renames, deep-equality `toContain`, `forbidDuplicateNames`, async `Env#execute`); those fail at
   test time.
 - Invoke the `typescript-runtime-validation` skill in upgrade mode (REQUIRED) — a green compile with
-  a red `ng test` is the expected failure mode here. Follow [SKILL.md](./SKILL.md).
+  a red `ng test` is the expected failure mode here. Follow the `typescript-dependencies-upgrade` skill.
 
 ## Telemetry
 

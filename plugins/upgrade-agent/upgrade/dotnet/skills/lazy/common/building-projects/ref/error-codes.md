@@ -17,7 +17,7 @@
 2. **Jump to that section** and find the specific error code
 3. **If the code isn't listed**, search the [Microsoft .NET error documentation](https://learn.microsoft.com/en-us/dotnet/core/tools/sdk-errors/) for NETSDK errors or the [MSBuild error reference](https://learn.microsoft.com/en-us/visualstudio/msbuild/errors/msb3086) for MSB errors
 4. **If the error is CS\***, the build tool is correct — the problem is in the code, not the build infrastructure
-5. **Increase verbosity** on the next build attempt (`-v:detailed` for `dotnet build`, `/v:diag` for `msbuild.exe`) to get more context
+5. **Increase verbosity** on the next build attempt in the log file, not the console: set `verbosity=detailed` or `verbosity=diag` inside `-flp` (`/flp` for `msbuild.exe`) and keep `-v:q`
 6. **Build the failing project in isolation** (not the full solution) to narrow the error surface
 
 ---
@@ -44,6 +44,10 @@
 | NETSDK1071 | PackageReference with explicit version found in project managed by central package management | Version specified in both the project file and `Directory.Packages.props` | Remove the `Version` attribute from the project's `<PackageReference>` |
 | NETSDK1141 | Unable to resolve the .NET SDK version as specified in global.json | `global.json` `rollForward` policy is too restrictive | Relax the `rollForward` policy or install the exact SDK version |
 | NETSDK1100 | Windows is required to build Windows desktop applications | Attempting to build WPF/WinForms on Linux/macOS | Build on Windows, or remove the Windows desktop SDK reference for cross-platform builds |
+| NETSDK1223 | Targeting .NET 9.0 or higher in Visual Studio 2022 17.11 is not supported | VS 17.11 MSBuild building a `net9.0`+ project | Upgrade Visual Studio to 17.12+ or build with the matching .NET SDK |
+| NETSDK1235 | `PackAsTool=true` combined with a custom `NuspecFile` | Custom `.nuspec` violates .NET Tool packaging requirements (.NET 11+) | Remove the custom `NuspecFile` when packing as a .NET Tool, or verify tool packaging layout |
+| NETSDK1242 | `UseMonoRuntime` is not supported on .NET 11 mobile targets | Android/iOS/tvOS/Mac Catalyst project sets `<UseMonoRuntime>true</UseMonoRuntime>` on `net11.0-*` | Remove `UseMonoRuntime` (CoreCLR is mandatory on .NET 11 mobile; keep on `net10.0-*` if Mono is required) |
+| XA4216 / XA1049 | Android minimum API level below 24, or `AndroidEnableMarshalMethods` combined with ReadyToRun (.NET 11+) | `SupportedOSPlatformVersion` / `minSdkVersion` < 24, or Mono marshal-methods setting left enabled | Confirm dropping Android 5/6 devices with the user before raising `SupportedOSPlatformVersion` to `24`; remove `AndroidEnableMarshalMethods` on `net11.0-android` |
 
 ## C# Compilation Errors (CS\*)
 
@@ -64,6 +68,8 @@ selection is correct — the problem is in the code, not the build infrastructur
 | NU1202 | Package not compatible with target framework | Package doesn't support the project's TFM | Resolve a TFM-compatible version with a tool, or find an alternative — never assert one. See `recovering-from-blocked-dependency-resolution` |
 | NU1301 | Unable to load the service index for a source | NuGet source is unreachable | Check network connectivity; verify the source URL in `nuget.config` |
 | NU1605 | Detected package downgrade | A transitive dependency pulls in a higher version than explicitly referenced | Update the explicit `<PackageReference>` to at least the transitive version |
+| NU1510 | Direct `PackageReference` pruned because the library is included in the shared framework | Explicit reference to a package now in the target TFM's shared framework (such as the nine `Microsoft.Extensions.*` packages in `net11.0`) | Remove the `<PackageReference>` for single-targeted projects, or condition it on older TFMs when multi-targeting |
+| NU1703 | Package resolved to deprecated `MonoAndroid` framework assets | .NET 11+ Android project referencing a package without `net6.0-android`+ assets | Upgrade to a package version shipping `net6.0-android`+ assets, or confirm a replacement with the user |
 
 ## WPF / XAML Errors
 

@@ -1,16 +1,13 @@
 ---
 name: modernizing-csharp-version
 description: >
-  Upgrade C# code to use newer C# language features. Use this skill whenever the user wants to
-  modernize C# code to a specific language version (e.g., "upgrade to C# 12", "use latest C# features",
-  "modernize this C# code"), apply new language features from any C# version 7.0 through 15,
-  or when migrating a .NET project to a newer target framework and the C# language version increases.
-  Also trigger when the user asks about what C# features are available for a given version, wants to
-  know which modernizations are safe to apply, or asks to "clean up" or "simplify" C# code using
-  modern syntax. This includes requests like "use pattern matching", "switch to file-scoped namespaces",
-  "use collection expressions", "convert to records", or any mention of specific C# language features
-  by name. This skill can also be invoked as a sub-step from other scenarios (e.g., .NET TFM upgrade)
-  when the C# language version changes as part of a broader migration.
+  Upgrades C# code to newer language versions (C# 7.0 through 15) and resolves C# compiler
+  breaking changes when the language version increases during a .NET upgrade. Use when
+  modernizing C# syntax ("upgrade to C# 13/14/15", "use latest C# features", pattern matching,
+  collection expressions, records, file-scoped namespaces) or fixing C# 13/14/15 compiler
+  breaks (CS9258, CS9259, CS9272, CS9370, CS9380, CS7083, field/extension/closed/union
+  keywords, InlineArray on record struct, iterator safe context, Span overload resolution,
+  with() in collection expressions, nameof(this.)).
 ---
 
 # C# Language Modernization Skill
@@ -25,7 +22,7 @@ that require semantic understanding.
 
 ## Entry points
 
-This skill supports two invocation modes:
+This skill supports three invocation modes:
 
 ### Standalone invocation
 The user directly asks to modernize C# code. The skill handles everything: version detection,
@@ -38,6 +35,15 @@ at Step 2 (load references). The parent scenario provides:
 - **Source C# version** — the version the code currently uses
 - **Target C# version** — the version to modernize to
 - **Scope preference** — conservative / default / aggressive (if already known)
+
+### Compiler breaking-change repair
+When invoked to fix C# compiler breaking-change errors on an already-retargeted project (such as
+`CS9258`, `CS9259`, `CS9272`, `CS9370`, `CS9380`, `CS7083`, or `with()` collection-expression
+errors), do not require `current_version < target_version`: select the `csharp-<version>.md`
+reference(s) introducing the reported diagnostic or syntax pattern (including earlier versions up
+to the project's active C# version — for example `csharp-13.md` for `CS9259`, `csharp-14.md` for
+`CS9258`/`CS9272`, and `csharp-15.md` for `CS9370`/`CS9380`), apply only Step 3 (breaking-change
+fixes), and skip feature modernization unless explicitly requested.
 
 ## Version ↔ .NET Target Framework mapping
 

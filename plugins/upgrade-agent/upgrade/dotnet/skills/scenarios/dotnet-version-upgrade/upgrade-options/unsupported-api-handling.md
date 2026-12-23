@@ -30,24 +30,23 @@ behavioral differences, or needs architectural decisions (e.g., replacing
 `AppDomain` usage, `Remoting` APIs, `CodeDom` compilation).
 
 **Default logic**:
-- Recommend **Fix Inline** for most upgrades — especially modern-to-modern where
-  changes are minor and few
-- Recommend **Defer Complex Changes** only if:
-  - Many (>5) complex API changes across multiple projects, AND
-  - Bottom-up strategy selected, and some of them sit in a project other projects depend
-    on (that tier must build before the next starts)
+- Recommend **Fix Inline**. Stubs are never the default: select **Defer Complex Changes**
+  only on the user's own request. Many (>5) complex API changes across projects, some in a
+  depended-on project under Bottom-up, is a reason to mention it as the alternative, not to
+  recommend it.
 
 **Options**:
 - **Fix Inline** *(default)* — resolve every API change in the same task, including
   complex ones. May take longer per task but leaves no deferred work. No stubs to
   clean up later.
-- **Defer Complex Changes** — apply simple replacements inline. For complex changes,
+- **Defer Complex Changes** *(only on the user's request)* — apply simple replacements inline. For complex changes,
   generate a minimal compilable stub, marked with the canonical `// STUB:api` form, to
-  keep the project building and create a resolution subtask. See `execution.md`
+  keep the project building; the task that creates stubs registers one follow-up
+  subtask for all of them. See `execution.md`
   Stub Marker Format for the marker's exact shape, and Decomposition Rules for the
   stub resolution task structure.
 
 **Stored as**: `Upgrade Options > Compatibility > Unsupported API Handling`
 
-**Affects**: Whether complex API changes are resolved immediately or deferred to
-stub resolution subtasks.
+**Affects**: Whether complex API changes are resolved immediately or deferred to one
+stub follow-up subtask per stub-creating task.

@@ -2,6 +2,7 @@
 
 Hints for tasks involving .NET Framework → modern .NET migration.
 Load this file when the task scope includes projects migrating from .NET Framework.
+See `common.md` for how hints are used.
 
 ---
 
@@ -12,12 +13,14 @@ Load this file when the task scope includes projects migrating from .NET Framewo
 - Project references System.Web assembly
 - Code uses `HttpContext.Current`, `HttpRequest`, `HttpResponse` from System.Web
 - Project is NOT a web project (it's a class library, console app, or service consumed by a web project)
+**Supports**: "parts that need mostly different context", when replacing the
+System.Web surface means designing new abstractions injected via DI rather than
+a mechanical substitution.
 **Recommendation**: Projects with System.Web dependencies cannot be multi-targeted
-in the traditional way. The System.Web API surface must be replaced with
-abstractions injectable via DI before the project can support .NET Core.
-Break this work from other TFM updates — it requires different expertise
-and has different risk profile.
-**Priority**: SHOULD
+in the traditional way; the System.Web API surface must be replaced with
+abstractions injectable via DI before the project can support .NET Core. Do that
+replacement before the TFM change. If a split is justified, cut the abstraction
+work from the rest of the TFM update.
 
 ---
 
@@ -29,11 +32,12 @@ and has different risk profile.
   `System.Windows.Forms`
 - Packages: Windows-only packages without cross-platform equivalents
 - P/Invoke declarations targeting Windows DLLs
-**Recommendation**: Windows API compatibility is a distinct concern from general
-TFM upgrade. If the project has both general API changes and Windows-specific
-API changes, break them apart — general changes first, Windows compatibility
-second (may require Windows Compatibility Pack decision).
-**Priority**: SHOULD
+**Supports**: "an open decision that changes the scope", only when neither the
+upgrade options nor `scenario-instructions.md` record whether to keep Windows-only
+APIs (Windows Compatibility Pack, `-windows` TFM) or replace them, and the options
+differ in what has to change.
+**Recommendation**: General API changes first, Windows compatibility second. Once
+the choice is recorded, apply it in the same task unless another criterion holds.
 
 ---
 
@@ -47,12 +51,14 @@ scope runs scheduled work
   `IRegisteredObject`, `HostingEnvironment.RegisterObject`, timers or `Task.Run` loops started from
   `Application_Start`, `PostApplicationStartMethod` or OWIN `Startup`
 - Console projects whose `Main` loops with a sleep, or runs once per external trigger
-**Recommendation**: Break background jobs out of controller, middleware and other migration work into
-their own subtasks, and add `#skill:migrating-inprocess-background-jobs` to every one — pins do not
-propagate from the parent. Order them: inventory and classify every job first; then, for each job that
-writes shared state, add the duplicate-execution guard to the Framework copy before the new copy is
-enabled. A subtask that creates the guard's schedule table also carries
+**Supports**: "a risky or irreversible part worth isolating" when the Framework copy stays live — Project
+Approach **Side-by-side**, or a legacy console job still scheduled — and any job writes shared state: two
+copies running at once can corrupt that state. Otherwise none.
+**Recommendation**: Load `#skill:migrating-inprocess-background-jobs` before porting any detected job,
+whole or split. If a split is justified, cut background jobs out of controller, middleware and other
+migration work into their own subtasks, and add the same pin to every one — pins do not propagate from
+the parent. In any case, order the work: inventory and classify every job first;
+then, for each job that writes shared state, add the duplicate-execution guard to the Framework copy before
+the new copy is enabled. A subtask that creates the guard's schedule table also carries
 `#skill:managing-shared-database-schema`. Do not create a subtask that enables a shared-state job in the
 new host, or schedules a ported console job, while the Framework copy still runs unguarded.
-**Priority**: MUST when the Framework copy stays live — Project Approach **Side-by-side**, or a legacy
-console job still scheduled — and any job writes shared state; SHOULD otherwise

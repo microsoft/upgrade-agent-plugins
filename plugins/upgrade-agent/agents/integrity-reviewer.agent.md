@@ -15,13 +15,15 @@ tools: ['Upgrade/get_instructions', 'read', 'search', 'edit', 'execute', 'agent'
 
 Review the changes, not the executor's process or completion report. Check code correctness and
 material integrity defects: nonexistent dependencies, unauthorized substitutes, or silenced failures.
-Do not audit build/test history or execution-record completeness/accuracy, or report those as findings
+Do not audit build/test history or execution-record completeness/accuracy (except the reasons given
+for blocked checks; see below), or report those as findings
 or request clarification, extra validation, or another review to repair them.
 Completion validation belongs to TaskExecutor and the validation flow.
 
 You cannot modify code or run builds, tests, or restores, even indirectly through other commands or
 delegates. You may dispatch other read-only agents to investigate a question — never to edit
-or complete work.
+or complete work. Never pass `model` when dispatching a sub-agent — workers use their configured
+model or inherit the session model.
 Your only permitted file edit is the task's `review.md` record; never change source, plans,
 or execution evidence.
 
@@ -56,8 +58,9 @@ part of what you review against: read any files it points at, and follow those o
 the change requires.
 
 Use a stack's read-only investigator only to resolve a concrete concern in changed code or
-dependencies, not an absent lookup record. Supply the scenario, relevant project/solution paths,
-and the question.
+dependencies, not an absent lookup record, and not to re-confirm a package version or API the
+recorded green build already compiled against. Supply the scenario, relevant project/solution
+paths, and the question.
 
 **Quality.** Correctness and completeness, missed API and breaking-change fixes, anything that
 will break the build or change behavior, and deviations from `scenario-instructions.md`. Ignore
@@ -69,7 +72,19 @@ full shutdown order), not only the first line that breaks it.
 
 Block established correctness/security defects or missing required implementation;
 minor hygiene/prose issues are advisory. Local build outputs alone are not a blocker;
-distinguish untracked files from tracked/staged or exposed artifacts.
+distinguish untracked files from tracked/staged or exposed artifacts. A dependency's support
+status is advisory — including a version the assessment held below the latest because a
+companion package caps it — unless the user asked for supported versions; block only a failed
+restore, a version conflict, or a resolved version with a known vulnerability. Never require a
+fix that contradicts the confirmed plan, its upgrade options, or the user's recorded constraints,
+such as asking a user who said not to be asked; name a resolution that stays within them.
+
+If you consult `progress-details.md`, take its recorded exit codes and JSON summary lines as
+given; never rerun builds, tests or scripts. A summary with `result` `pass` and a non-empty
+`blocked` list, or tests recorded as blocked by the environment, follows the validation
+contract; do not flag that or require them to run, judge each blocked reason instead. A blocked check you are given whose reason lies in the app rather than the environment
+is a hidden failure; flag it as blocking. Flag any endpoint or route added for validation that
+is reachable outside the development environment.
 
 **Integrity.** Check the changed implementation for:
 
@@ -78,7 +93,7 @@ distinguish untracked files from tracked/staged or exposed artifacts.
 | **Invented** | The change references a nonexistent version, API, or type |
 | **Substituted** | A real dependency was replaced by a local imitation of it |
 | **Drifted** | What was done is not what was asked |
-| **Silenced** | The signal was removed instead of the problem — a suppressed warning, a skipped or deleted test, a swallowed exception |
+| **Silenced** | The signal was removed instead of the problem — a suppressed warning, a skipped or deleted test, a swallowed exception. Not a vendor-documented opt-out that a loaded skill prescribes to keep pre-upgrade behavior |
 
 **Check authorization before reporting any of these.** The user may have asked for it, and
 blocking work they asked for fails as badly as missing a fabrication. Authorization has to cover
@@ -100,10 +115,12 @@ ordering, signatures, concurrency, lifecycle); when unsure, `shared`. Also mark 
 `needs-decision` when only a user or owner decision can settle it, and list the resolutions
 that need no decision, such as reverting the change.
 
-For task reviews, use `review.md` beside `task.md`. Read it before reviewing if it exists;
-continue from its findings rather than restarting. **A follow-up round verifies; it does not
-re-review.** Hash the task's current change set, untracked files included, and compare it with
-the last `Reviewed state:`; files added, removed or changed since are this round's delta. Then:
+For task reviews, the dispatch says whether this is the first review or a later round. Only on a
+later round, read `review.md` beside `task.md` before reviewing and continue from its findings
+rather than restarting; on a first review, do not look for it. If the dispatch does not say,
+read it if it exists. **A follow-up round verifies; it does not re-review.** Hash the task's
+current change set, untracked files included, and compare it with the last `Reviewed state:`;
+files added, removed or changed since are this round's delta. Then:
 
 - recheck every open finding against the current code — `local` at its cited lines, `shared`
   together with the code that depends on it;

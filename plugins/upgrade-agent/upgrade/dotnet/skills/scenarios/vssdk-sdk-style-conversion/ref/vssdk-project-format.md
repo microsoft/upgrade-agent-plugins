@@ -169,7 +169,7 @@ If the project or solution uses central package management (Directory.Packages.p
 
 After updating the build tools version, perform a **full clean** before building. Stale artifacts from older build tools versions persist in `bin`/`obj` folders and cause misleading build errors. Use `msbuild /t:Clean` or delete the `bin` and `obj` directories manually. Never delete or clear NuGet caches — this causes broader restoration issues across the machine and is never the correct fix for build tool version problems.
 
-If the build or restore fails with file-lock errors after cleaning, or if the `CreatePkgDef` task fails or hangs (typically caused by stale processes caching old build tool assemblies), kill all `dotnet` and `msbuild` processes (`Stop-Process -Name dotnet -Force; Stop-Process -Name msbuild -Force`) and retry. If insufficient permissions prevent killing the processes, ask the user to close Visual Studio and terminate the processes from an elevated prompt.
+If the build or restore fails with file-lock errors after cleaning, or if the `CreatePkgDef` task fails or hangs (typically caused by stale processes caching old build tool assemblies), rebuild with `-nodeReuse:false` (`/nodeReuse:false` for `msbuild.exe`). If that is not enough, run `dotnet build-server shutdown` and retry; it stops only the build servers `dotnet` started, so if locks persist, ask the user to close Visual Studio. Never kill `dotnet` or `msbuild` processes by name.
 
 Keep existing versions for `Microsoft.VisualStudio.SDK`, `Community.VisualStudio.Toolkit.17`, and `Community.VisualStudio.VSCT` — version bumps beyond the build tools are out of scope for format conversion. Only include the Community packages if the extension already uses them.
 

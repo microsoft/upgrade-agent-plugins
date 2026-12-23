@@ -26,7 +26,8 @@ output stays in **your** context and never pollutes the Orchestrator's.
 - **Every `execute` call is bounded and observable.** Never run a command in the background,
   never leave its output uncaptured, and never let one run unbounded. A build or test run
   that has produced no output for several minutes is **stuck, not slow** — stop it and report
-  rather than waiting. A child that inherits stdin (`powershell -Command -`, an interactive
+  rather than waiting (when output goes to a log file, judge by the log: stuck means it stopped
+  growing). A child that inherits stdin (`powershell -Command -`, an interactive
   `cmd.exe`) blocks forever emitting nothing; redirect stdin from empty or pass the script
   non-interactively so it cannot happen.
 - **Three strikes on the same command.** If the same command fails the same way three times,
@@ -37,7 +38,7 @@ output stays in **your** context and never pollutes the Orchestrator's.
 
 The units / workspace / phase to validate, the repo path, the **build/test command(s)**
 for this stack (or the test scope), the Visual Studio `msbuild.exe` path when a project needs
-one, and (optionally) whether to run tests. **Rehydrate from disk** — read paths as needed.
+one, the log folder to write to, and (optionally) whether to run tests. **Rehydrate from disk** — read paths as needed.
 Preserve supplied toolchain/environment overrides when running the requested scope.
 
 ## What to do
@@ -50,6 +51,28 @@ Preserve supplied toolchain/environment overrides when running the requested sco
    trailing `` ` `` or `^` continuation, or a `%VAR%` reference, breaks or silently
    misbehaves there; to run a `.ps1`, invoke it explicitly
    (`powershell -NoProfile -ExecutionPolicy Bypass -File <script> -Arg value`).
+   Run commands that already follow the log pattern exactly as given. For a plain command, keep its
+   full output in the log folder you were given and report the exit code and counts
+   (errors/warnings; passed/failed/skipped). MSBuild builds (`dotnet build`, `msbuild`) use
+   MSBuild's file logger, not redirection: add `-nodeReuse:false -v:q "-flp:logfile=$logs/build-<project>.log;verbosity=normal"`
+   (`<project>` is the project's file name without extension; with `msbuild.exe` also add
+   `-clp:Summary`, and under WSL first run `winlogs=$(wslpath -w "$logs");` as its own
+   statement and use `$winlogs` in place of `$logs`, never `$(...)` inside the build command), then print
+   `EXIT=` with the exit code. `dotnet test`: do not add `-nodeReuse:false`; set
+   `MSBUILDDISABLENODEREUSE=1` instead, and if `global.json` sets the test runner to
+   `Microsoft.Testing.Platform`, pass the project as `--project <testProject>`. Zero tests run
+   is not GREEN unless your inputs say the scope has no tests. `dotnet test` (with these
+   adjustments) and any other build or test tool (with its own arguments) use the pattern
+   below. Anything else: PowerShell
+   `$log = Join-Path $logs '<step>.log'; New-Item -ItemType Directory -Force $logs | Out-Null; <command> *> $log; "exit=$LASTEXITCODE log=$log"`,
+   bash `log="$logs/<step>.log"; mkdir -p "$logs"; <command> > "$log" 2>&1; echo "exit=$? log=$log"`.
+   Set `$logs` in the same command (`$logs='<folder>'; `, bash `logs='<folder>'; `); a new
+   shell does not keep it. Never trim output with `tail` or `Select-Object -Last`. If you were
+   given no log folder, run this once from the repo root and use the path it prints as `$logs`;
+   do not search for it any other way. PowerShell:
+   `$root = if ($env:DOTNET_UPGRADEASSISTANT_DIAGNOSTICS_ROOT_PATH) { $env:DOTNET_UPGRADEASSISTANT_DIAGNOSTICS_ROOT_PATH } else { [IO.Path]::GetTempPath() }; $op = (Get-ChildItem .github/upgrades/scenarios/*/scenario.json -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1 | Get-Content -Raw | ConvertFrom-Json).operationId; $dir = 'build-validator-' + (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ'); $f = Get-ChildItem (Join-Path $root 'UA/upgrades') -Recurse -Filter "$op.json" -ErrorAction SilentlyContinue | Where-Object { $_.Directory.Name -eq 'scenarios' } | Sort-Object LastWriteTime -Descending | Select-Object -First 1; $logs = if ($f) { Join-Path $f.Directory.Parent.FullName "validation/logs/$dir" } else { Join-Path ([IO.Path]::GetTempPath()) "UA/upgrades/validation-fallback/$op/$dir" }; $logs`
+   bash:
+   `root="${DOTNET_UPGRADEASSISTANT_DIAGNOSTICS_ROOT_PATH:-${TMPDIR:-/tmp}}"; s=$(ls -t .github/upgrades/scenarios/*/scenario.json 2>/dev/null | head -n 1); op=$([ -n "$s" ] && grep -o '"operationId": *"[^"]*"' "$s" | sed 's/.*"\([^"]*\)"$/\1/'); dir="build-validator-$(date -u +%Y%m%dT%H%M%SZ)"; f=$(find "$root/UA/upgrades" -path "*/scenarios/$op.json" -exec ls -t {} + 2>/dev/null | head -n 1); if [ -n "$f" ]; then logs="$(dirname "$(dirname "$f")")/validation/logs/$dir"; else logs="${TMPDIR:-/tmp}/UA/upgrades/validation-fallback/$op/$dir"; fi; command -v cygpath >/dev/null && logs=$(cygpath -m "$logs"); echo "$logs"`
 3. **Parse the output yourself.** Extract the distinct errors/warnings and the failing
    tests. Deduplicate — collapse repeated cascades to the underlying cause.
 4. **Separate a toolchain failure from a code failure before you report RED.** An SDK/MSBuild
