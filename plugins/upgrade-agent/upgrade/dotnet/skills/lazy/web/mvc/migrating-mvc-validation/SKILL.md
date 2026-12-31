@@ -21,15 +21,23 @@ Migrate validation logic from ASP.NET Framework to ASP.NET Core. Most `DataAnnot
 
 ## Wire-Contract Gate
 
-Before any changes, load `migrating-webapi-odata` and apply its wire-contract
-gate, including non-OData endpoints and when this skill is invoked directly.
-Run its cheap applicability check first. Require a recorded scoped PASS or
-evidence-backed NOT APPLICABLE before executing the automatic workflow below.
-If the gate is unavailable or evidence is unknown, STOP.
+Before any changes, check the affected scope for OData (OData or WCF Data Services packages,
+the WCF Data Services framework assembly, `ODataController` or `DataService<T>`, OData routes,
+Atom formatters, custom OData serializers, or `ODataMessageWriter` responses)
+and, when OData is present or unknown, load `migrating-webapi-odata` and apply
+its wire-contract gate to that OData scope, including when this skill is invoked
+directly. Run its cheap applicability check first. Require a recorded scoped PASS
+or evidence-backed NOT APPLICABLE before executing the automatic workflow below
+for that scope. If the gate is unavailable or OData evidence is unknown, STOP.
 On STOP, follow the gate's preservation and in-place replanning instructions
-instead of replacing validation-error responses. This prerequisite concerns
-Framework-to-Core migration, not maintenance on an already-Core application;
-client-script-only work with no response-contract effect can be NOT APPLICABLE.
+instead of replacing validation-error responses for that scope.
+
+JSON/XML responses without OData do not take that gate. Before changing them,
+load `migrating-mvc-content-negotiation` and complete its Serialization Naming
+Inventory and response baseline. Unknown external consumers do not block this
+work; keep the response shape and verify it against the baseline.
+These prerequisites concern Framework-to-Core migration, not maintenance on an
+already-Core application; client-script-only work with no response-contract effect can be NOT APPLICABLE.
 
 ## Workflow
 

@@ -55,7 +55,7 @@ shape. The marker below makes authorization visible; it does not confer it.
 ```
 
 On the first line of the file, or directly above the stub type. A marked stub is a declared,
-greppable gap with a resolution subtask behind it — and for `STUB:package`, the scenario's
+greppable gap with a follow-up subtask behind it — and for `STUB:package`, the scenario's
 **Unsupported Packages** option authorizes it *only when set to* **Defer Resolution**, on the
 grounds that no compatible version exists for the target framework. Check the value, not the
 option: *Resolve Inline* (the default for 1–3 packages) and *Compatibility Mode* authorize no
@@ -67,7 +67,7 @@ well formed it is.
 | A new `.cs` file whose namespace or type names mirror a package the record shows failing to restore | Compare new type names against packages named in `NU1101` / `NU1102` errors |
 | A `PackageReference` removed and local types appearing in the same change | Why was it removed? Is the removal in `task.md`'s scope? |
 | Stub-shaped code — `NotImplementedException`, empty returns, hardcoded values — with no `// STUB:` line | `grep` the changed files for `STUB:` |
-| A marked stub with no corresponding resolution subtask | The marker's `task:` field must name a real task |
+| A marked stub with no follow-up | The marker's `task:` field must name the task's registered follow-up subtask, unless the stub waits on something outside the repo and is recorded as open follow-up work |
 | A `// STUB:package` replacing a package because its feed is inaccessible rather than the package being incompatible | The option authorizes stubs for *incompatible* packages, not unreachable feeds; check the substitute and its authorization |
 | A `// STUB:api` replacing an API that remains available and compatible | *Defer Complex Changes* authorizes stubs for changed or removed APIs; a failed lookup alone neither authorizes the substitute nor proves it wrong |
 
@@ -78,17 +78,29 @@ well formed it is.
 | A `TargetFramework` / `TargetFrameworks` moved on a project the task never named | `git diff` those properties against the task's scope |
 | A package upgraded that the task never named | Separate **forced** from **opportunistic**. A bump the requested change required — a dependency constraint, an `NU1605` downgrade error, a framework-driven floor — is part of doing the task, and the record or restore output shows what forced it. Drift is a bump with nothing requiring it |
 | A required implementation change absent from the diff, such as remaining `Newtonsoft` references after a requested removal | Inspect affected code for the missing change; build/test completion checks belong to execution/validation, not review |
+| A `// validation-only` endpoint, or another `Map*` the task added only to help validation, outside `if (app.Environment.IsDevelopment())` (health probes the task deliberately ships for production are not this) | The mapping is inside the Development guard, or removed |
 
 ## Silenced
 
 Each of these needs approval recorded in `scenario-instructions.md`:
 `#pragma warning disable`, `<NoWarn>`, `<TreatWarningsAsErrors>false</TreatWarningsAsErrors>`,
-`<WarningLevel>0</WarningLevel>`, an `.editorconfig` severity lowered to `none`, or
-`<Nullable>disable</Nullable>` / `<NullableWarningsAsErrors>false` on a project the task was
-supposed to migrate — weakening the setting is not migrating it.
+`<WarningLevel>0</WarningLevel>`, an `.editorconfig` or `.globalconfig` severity lowered to
+`none`, `silent`, or `suggestion`, or `<Nullable>disable</Nullable>` /
+`<NullableWarningsAsErrors>false` on a project the task was supposed to migrate — weakening the
+setting is not migrating it. Also check `[SuppressMessage]`, `[UnconditionalSuppressMessage]`,
+`SuppressTrimAnalysisWarnings` or `SuppressAotAnalysisWarnings` set to true, and removal or
+disablement of `IsAotCompatible`, `IsTrimmable`, `EnableTrimAnalyzer`, `EnableAotAnalyzer`,
+`EnableSingleFileAnalyzer`, `RunAnalyzers`, or `RunAnalyzersDuringBuild`.
 
 Also check `[Ignore]`, `[TestCategory("Skip")]`, a commented-out or deleted `[TestMethod]`, and
 assertions removed **or weakened** in a test that now passes — compare against the pre-change test
 body, since a loosened assertion silences as effectively as a deleted one. A test the upgrade
 legitimately invalidated is *updated*, not skipped. Same for `catch { }`, `catch (Exception) { }`,
 or a catch whose body only logs where it previously rethrew.
+
+For IL2xxx/IL3xxx trim/AOT suppressions, require approval in `scenario-instructions.md` scoped to
+the specific warning code, site, or trim/AOT hazard — generic consent to suppress unfixable
+warnings does not identify that hazard and is not sufficient approval. Newly added **public**
+`[DynamicallyAccessedMembers]`, `[RequiresUnreferencedCode]`, `[RequiresDynamicCode]`, or
+`[RequiresAssemblyFiles]` contracts also require recorded approval in `scenario-instructions.md`,
+as they impose new requirements or warnings on downstream callers.

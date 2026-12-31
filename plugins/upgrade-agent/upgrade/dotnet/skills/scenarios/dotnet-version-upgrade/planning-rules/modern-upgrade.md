@@ -15,16 +15,20 @@ structure is usually:
 1. **Prerequisites** — SDK verification, global.json update
 2. **Upgrade projects** — update TFMs, bump packages, fix any breaking API changes
 
-For small solutions (1-5 projects), these may merge into a single task.
+When the prerequisites are trivial (e.g. only a `global.json` update), merge them into the
+upgrade task.
 
 ## When to split the upgrade task
 
-- **Many projects (10+)**: consider splitting by dependency tier or logical group
-- **Mixed project types with different risk levels**: isolate higher-risk projects
-  with confirmed high-impact runtime risks from lower-risk ones.
+Apply the generic **Task sizing** rule. The number of projects or packages is not a reason.
+
+- **Risk**: isolate projects with confirmed high-impact runtime risks from lower-risk ones
+  only when isolating them is worth a separate task.
   Behavioral notices alone do not justify a split.
-- **Large package replacement scope**: if >5 packages have breaking changes, consider
-  splitting package updates from code fixes
+- **Distinct kinds of change**: package replacements that each need their own API migration
+  can be split by package group, each with all of its consuming code. Version bumps cannot.
+- **Never** split by dependency tier, or separate the TFM change, package updates and code
+  fixes: those intermediate states do not build and are not coherent PRs.
 
 ## What NOT to generate
 

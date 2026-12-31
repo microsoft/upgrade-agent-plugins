@@ -69,7 +69,9 @@ You cannot run the confirmation (you never talk to the user), so **split at the 
    `STATUS: needs_confirmation` with only those; the next re-dispatch is final.
 
 If the scenario defines no planning gate, skip all of this and return `STATUS: ready` on the
-first dispatch.
+first dispatch. If the first dispatch says the gate is pre-resolved to your recommendations,
+record your recommended values as confirmed (noting they were not user-confirmed) and generate
+the plan in that same dispatch.
 
 ## Inputs you receive (in the dispatched turn)
 
@@ -110,10 +112,11 @@ root folder.
    recorded in `scenario-instructions.md`. They define **what** to plan; the **plan.md
    format** below defines **how** to write it. If they conflict on **what**, the scenario
    instructions win. Do **not** impose planning concepts the scenario doesn't ask for.
-6. **Group edits coarsely.** One task should bundle related edits (e.g. all dependency
-   changes in a unit **plus** the resulting source/API fixes), not one task per line —
-   coarse tasks give downstream executors enough work to amortize their cost. Follow any
-   mandatory breakdown pattern the scenario instructions prescribe.
+6. **Group edits coarsely.** One task has one intent and would make one coherent PR: it
+   bundles related edits (e.g. all dependency changes in a unit **plus** the resulting
+   source/API fixes), not one task per line or per project — every task pays a fixed cost to
+   start and finish, and executors split further only on evidence. Keep task boundaries the
+   user asked for, and state them in the task description so the executor can cite them.
 7. **Write the planning artifacts** the instructions specify (typically `plan.md`) with
    `edit`, in the format below (and any additional shape the scenario prescribes).
 

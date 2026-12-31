@@ -28,6 +28,8 @@ If `blockedTasks` or failed tasks were present at completion:
 - List them with a one-line description of what failed
 - Do NOT paper over failures — the user needs to know what requires manual attention
 
+If any task's `progress-details.md` (the scenario's `tasks/{taskId}/` folder) records blocked validation checks, list each one with no later `now passes` line as **not verified**, with its reason.
+
 ## 3. Build the "Next Steps" section
 
 The next-steps section combines **scenario-specific suggestions** (from the scenario's `post-completion.md`) with **generic actions** (defined below). You must present them in a single, consistently formatted block.

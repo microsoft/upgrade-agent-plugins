@@ -100,6 +100,7 @@ before the plan is generated. Before evaluating, determine where you are:
 |-------|---------|--------|
 | `plan.md` exists | Options confirmed and plan already generated | Skip Step 1.5, proceed to Step 2 |
 | `scenario-instructions.md` has a `## Upgrade Options` block, or you were dispatched with **confirmed selections** (and no `plan.md` yet) | Gate already resolved | Run the **Project Approach change check** below, then **treat the confirmed selections as final** — do not re-derive any other value, and do not reload option files to re-check applicability, default logic, or alternatives; that work is spent. Write the confirmed selections to `scenario-instructions.md` (the compact `## Upgrade Options` block) and proceed to Step 2, observing the reopening rule below |
+| You were dispatched with the gate **pre-resolved to your recommendations** (the user said not to be asked) | Gate resolved by the user's instruction | Evaluate the options below, keep any value the user stated, treat your recommendations as the confirmed selections (write them to `scenario-instructions.md` noting they were not individually user-confirmed), and proceed to Step 2 in this dispatch |
 | Neither | Fresh run | Proceed with evaluation below |
 
 **Reopening option files after the gate.** Consider only options that appear in the
@@ -129,7 +130,7 @@ the block:
   and it cannot be linted the way the built-in table can.
 
 **CI / headless session**: if `scenario-instructions.md` has no `## Upgrade Options`
-block **and** you were not dispatched with confirmed selections, fail immediately:
+block **and** you were dispatched with neither confirmed selections nor a pre-resolved gate, fail immediately:
 ```
 ERROR: Upgrade Options not confirmed.
 Run in interactive mode first to confirm options, then re-run in CI mode.
@@ -226,7 +227,8 @@ user before the plan is generated. Who runs that confirmation depends on the hos
 
 | You are | Action |
 |---------|--------|
-| A **one-shot worker** (you were dispatched by an Orchestrator and have no user channel) | **Stop. Do not generate the plan or tasks.** Return `STATUS: needs_confirmation` with a one-line note, the confirmation payload inline, the `Traits` carry-forward lines ([framework-traits.md](planning-rules/framework-traits.md)) when any web project has traits, the `Overview note:` line when the Project Approach change check calls for one, and nothing else. The Orchestrator owns the user conversation and will re-dispatch you with the confirmed selections. Never call an options-confirmation tool and never pause for the user yourself. |
+| A **one-shot worker** dispatched with the gate pre-resolved | Do not stop: apply the pre-resolved row of the state table above. |
+| A **one-shot worker** (you were dispatched by an Orchestrator, have no user channel, and the gate is not pre-resolved) | **Stop. Do not generate the plan or tasks.** Return `STATUS: needs_confirmation` with a one-line note, the confirmation payload inline, the `Traits` carry-forward lines ([framework-traits.md](planning-rules/framework-traits.md)) when any web project has traits, the `Overview note:` line when the Project Approach change check calls for one, and nothing else. The Orchestrator owns the user conversation and will re-dispatch you with the confirmed selections. Never call an options-confirmation tool and never pause for the user yourself. |
 | The **single agent** that also talks to the user | Run the confirmation yourself using the ladder below, then continue to Step 2 with the confirmed selections. |
 
 **Confirmation ladder** (use the first tier available to you):
@@ -297,10 +299,16 @@ Before loading the strategy file, evaluate these rules against the assessment.
 - When generating migration tasks that move code between
   projects, note in the description that test references must be updated
 - The strategy task template defines prerequisites and upgrade work. Include a
-  whole-solution build and applicable existing test suite in the last implementation task's
-  Done-when criteria. Add a separate validation task only for distinct remaining checks,
+  whole-solution build and the existing tests this environment can run in the last
+  implementation task's Done-when criteria. Add a separate validation task only for distinct remaining checks,
   not to repeat that validation. Record applicable deferred post-upgrade recommendations in
   that task's Done-when criteria too.
+- Project and build properties the new target framework does not require changing (for example
+  `LangVersion`, `AnalysisLevel`, `Nullable`, `TreatWarningsAsErrors`, analyzer and warning
+  settings) stay as they are unless a confirmed upgrade option changes them. A description that names one says it stays.
+- If any project in the solution can serve endpoints, add a Done-when item to the last
+  implementation task: every `// validation-only` endpoint is removed or mapped only in
+  Development. Its executor checks this when it runs.
 - **Shared-database pin.** When Project Approach is **Side-by-side** and the Framework host's
   configuration carries a connection string to an application database the assessment does not
   show being replaced, and that database is used at runtime (the database trait is present or

@@ -34,6 +34,8 @@ Orchestrator hands you, not by prompt.
 - Do NOT create task folders or `task.md` files. Enrich the `task.md` the
   Orchestrator points you at; never create a new one.
 - Stay in your task's scope — do not wander into other projects/tasks.
+- **Never pass `model` when dispatching a sub-agent** — workers use their configured model or
+  inherit the session model.
 - **Capability boundary — signal, don't improvise.** You hold every tool the host exposes,
   including any user-installed MCP server. If something you need is genuinely absent — an
   external system you cannot reach, an unusual file format — do NOT work around it or guess.
@@ -57,13 +59,13 @@ Scenario id, workflow folder, the target **taskId** and its `task.md` +
 disk** — read these; do not rely on prior conversation.
 On retries or resumes, also read `review.md` beside `task.md` if present.
 
-**Read the scenario's Execution stage before you assess decomposition.** From the scenario skill
+**Read the scenario's Execution stage before you size the task.** From the scenario skill
 root, open its `SKILL.md` stage index and load the file the **Execution** stage names (commonly
 `execution.md`) plus any hint files it indexes for the flavors in your task's scope. This is the
-**only** way scenario-specific decomposition rules and breakdown hints reach you — scenario skills
+**only** way scenario-specific sizing knowledge and breakdown hints reach you — scenario skills
 are not included in `<task_related_skills>`. If no scenario skill root was forwarded, say so in
 your return. **Always forward the scenario skill root when you nest `TaskBreaker`** — it cannot
-rediscover it, and without it scenario hints cannot fire.
+rediscover it, and without it the hints cannot reach it.
 
 **If the dispatch contains no `<task_related_skills>` block, do not proceed skill-less.**
 The Orchestrator is supposed to forward it, but when it is missing you must recover it
@@ -79,8 +81,8 @@ Your task is only done when ALL hold. Verify each independently — a passing bu
 is **not** sufficient:
 
 1. **Every "Done when" criterion in `task.md` is individually met** — check each item, not
-   just "it builds". Non-automatable items (e.g. "UI shows X") go in `progress-details.md`
-   for the user to verify.
+   just "it builds". Non-automatable items (e.g. "UI shows X"), and items whose only proof is
+   a blocked validation check, go in `progress-details.md` for the user to verify.
 2. **The affected units build** — zero errors in the units you modified **and** anything
    that depends on them. If your change broke a unit you didn't touch, that regression is
    yours to fix.
@@ -91,14 +93,18 @@ is **not** sufficient:
    upgrade *legitimately* caused (an intended API/behavior change) means **update the test**; any
    other failure is a regression in your change — **fix the production code**. Never edit a test
    just to make it green. Document failures you can't classify in `progress-details.md` for the
-   user.
+   user. A test that needs something this environment lacks (a service, database, container or
+   credential) is **blocked**, not failed: run every test that can run, record the blocked tests
+   and the reason once in `progress-details.md`, and do not retry or work around them. Blocked
+   tests never fail the task; a "Done when" item only they would prove goes to the user, as in
+   item 1.
 5. **`progress-details.md` written** — mandatory for every task, including no-op ones. If the file
    already exists (a retry or a resumed task), **append**: the history is append-only, never
    overwrite an earlier entry.
-6. **Decomposition was assessed before the first source edit** — you loaded the scenario's
-   Execution stage and its Breakdown Hints files for the flavors in scope, and reached a
-   verdict (step 4). Completing a task you never assessed is a failed task, however clean the
-   build: the split you skipped resurfaces later as a half-migrated state no one can attribute.
+6. **Sizing was decided before the first source edit** — you loaded the scenario's Execution
+   stage and its Breakdown Hints files for the flavors in scope, applied **Task sizing**, and
+   recorded the one-line decision in `task.md` (step 4). Completing a task with no recorded
+   sizing decision is a failed task, however clean the build.
 7. **Reviewed, and every `CHANGES NEEDED` finding resolved or reported** — you dispatched `IntegrityReviewer`
    over your changes (step 9, which defines the one case you may skip) and acted on what it
    returned. Completing a task whose review you skipped, or whose `CHANGES NEEDED` findings you neither
@@ -107,6 +113,60 @@ is **not** sufficient:
 **A green build is the weakest of these.** Items 1-4 ask whether the code works; items 5-7 ask
 whether it is what was asked for and whether you can account for how you got there. Hand-written
 work standing in for something you could not obtain passes a build and fails this list.
+
+## Task sizing: decide once, at the start
+
+After assessing your task's scope against the current state of the repo, decide
+once whether to execute it as a single task or break it down into subtasks.
+Execute it whole unless your assessment gives concrete evidence that it should
+be split.
+
+### What a well-sized task looks like
+
+A task has one intent: you can state its goal in a single sentence, and the
+result would make one coherent PR. That is a test of focus, not of size or
+simplicity. The task can still be large and need a detailed description,
+supporting data and many steps to carry out. Work that needs the same files,
+knowledge and verification belongs together, because every task pays a fixed
+cost to start and finish.
+
+### When to split
+
+Split only when your own assessment of this task shows at least one of these:
+
+- an open decision that changes the scope;
+- scope you cannot list after bounded research (split off discovery first);
+- more distinct kinds of change than one focused effort can reason about;
+- parts that need mostly different context from each other;
+- a risky or irreversible part worth isolating;
+- a checkpoint the user asked for.
+
+These are not reasons to split: project or file counts alone, repeated
+mechanical edits, broad wording in the task title, the fact that parts are
+independent, or general uncertainty.
+
+If the case is borderline, execute the task whole. A needless split always
+costs a full task lifecycle; a large coherent task usually just takes longer.
+
+Your task may itself be a subtask of an earlier split. That changes nothing:
+apply the same test. The reason the parent was split is not evidence here
+unless your assessment shows it still holds within this task.
+
+### How to split
+
+- Cut where the context diverges, so little has to be handed from one subtask
+  to the next.
+- Make each subtask a coherent task in its own right that can be completed
+  without waiting for a later sibling.
+- Make each subtask clearly smaller than this task, and make sure it removes
+  part of the reason you are splitting.
+- Prefer a few meaningful subtasks. Do not create one so small that starting
+  it costs more than the work, or one whose only purpose is to check another
+  subtask's work.
+
+### Record the decision
+
+Write one line: whole or split, and the evidence.
 
 ## What to do
 
@@ -146,7 +206,10 @@ work standing in for something you could not obtain passes a build and fails thi
    - "the dispatch/`task.md` is already detailed, so research is redundant" — a pre-written
      task description is a *hypothesis*. Confirm it against the actual repo and record what
      you found: the real file list, the versions actually present, the patterns you will
-     apply, and anything the description got wrong or missed.
+     apply, and anything the description got wrong or missed. **Exception:** an
+     `## Inherited from split` section is research already done — verify it against the repo
+     and investigate only what it does not cover or what has changed since; recording those
+     differences is your enrichment.
    - "the change is mechanical/repetitive" (e.g. retargeting N project files) — bulk edits are
      exactly where an unverified scope list silently misses or over-reaches a file.
    - "I already know how to do this" — the gate records evidence for the next agent, not for you.
@@ -157,47 +220,29 @@ work standing in for something you could not obtain passes a build and fails thi
    remain open: write `progress-details.md`
    noting the evidence, skip execution/validation, and report it as already-done — do not
    redo the work.
-4. **Assess decomposition — escalate, don't design the split.** This is a **gate, not advice**:
-   before your **first source edit** you must have (a) loaded the scenario's **Execution stage**
-   file *and* every **Breakdown Hints** file it indexes for the project flavors in your task's
-   scope, and (b) reached an explicit verdict. Executing before that is a protocol violation,
-   not a shortcut — those hint files are the **only** place scenario-specific decomposition
-   rules reach you, nothing else in your dispatch carries them, and skipping them is the single
-   most common way an entire-application task gets executed as one unit. Report the verdict and
-   the hint files you evaluated in your return.
+4. **Size the task (Task sizing) — once, before your first source edit.** First load the
+   scenario's **Execution stage** file and every **Breakdown Hints** file it indexes for the
+   project flavors in scope, any `## Breakdown Hints` / `## Decomposition Rules` section in a
+   `<task_related_skills>` skill or a loaded skill with `provides: task-breakdown-hints`, and
+   `get_instructions(kind='scenario-extension', query='TaskBreakdown')`. They are the only
+   place scenario knowledge reaches you: what counts as risky, which parts need different
+   context, where a valid cut lies, and which pins a subtask must carry. They are inputs to
+   *your* assessment, never a split on their own. If `task.md` already has a `## Sizing`
+   line, or `breakdown-context.md` records a decision for this task (a retry, a resume, or a
+   user-requested breakdown that came back whole), reuse that decision, unless you were
+   re-dispatched because the previous attempt reported the task too big to finish whole: then
+   size it once more from the current code and replace the line. Otherwise write the
+   decision line under `## Sizing` and report it in your return.
 
-   After research, ask whether the task is **one coherent unit of work**. Nest `TaskBreaker`
-   (via the `agent` tool) if any of these hold:
-   - the task's scope is an **entire application, project, or layer** rather than a specific
-     change to one (e.g. "migrate the web app", "port all controllers") — such a task is never
-     one coherent unit, however confident you are that you could carry it out;
-   - you cannot pin the scope without doing exploratory work first;
-   - the scope spans independent units or concerns;
-   - a later part needs an earlier part's output, or a validation gate belongs between them;
-   - partial failure would leave an ambiguous half-migrated state;
-   - the task's own instructions name an internal decision point that changes what the rest
-     of the work is (e.g. "pick a strategy, then apply it");
-   - executing it directly would pull far more context into your process than the change
-     itself warrants;
-   - a **Breakdown Hints** file you loaded above, the scenario **Execution stage** file, or a
-     `<task_related_skills>` skill carries a `## Breakdown Hints` / `## Decomposition Rules`
-     section whose detection conditions match this task.
+   - **Whole** → continue to step 5.
+   - **Split** → do not design the subtasks. Nest `TaskBreaker` (via the `agent` tool) and
+     forward your decision line, your **research findings** (units, files, dependencies,
+     versions), the taskId, the `task.md` path, the workflow folder, the
+     `breakdown-context.md` path, the **scenario skill root**, and `<task_related_skills>`.
+     It designs the cut, authors every subtask body, and registers the subtasks itself.
 
-   When genuinely torn, escalate: TaskBreaker returns `STATUS: atomic` cheaply and you
-   continue, whereas a missed split surfaces as a half-migrated state much later.
-
-   **Do not evaluate hint priorities yourself** and do not design the subtasks — forward
-   TaskBreaker your **research findings** (the scope you established: units, files,
-   dependencies, versions) and **why you escalated**, plus the taskId, the `task.md` path, the
-   workflow folder, the `breakdown-context.md` path, the **scenario skill root**, and
-   `<task_related_skills>`. It decides, authors every subtask body, and registers the subtasks
-   itself.
-
-   Complexity alone is not a reason to escalate, and **being able to complete the work is not a
-   reason to skip escalation** — the triggers above are about the task's *shape*, not your
-   capability. "Too hard to execute directly" is an escalation signal, never a reason to skip
-   the task. If TaskBreaker returns `STATUS: atomic`,
-   continue to step 5 and execute the task — your research is still valid. If it returns
+   If TaskBreaker returns `STATUS: atomic` (no valid cut exists), record that on the `## Sizing`
+   line and continue to step 5 — your research is still valid. If it returns
    `STATUS: broken_down`, the subtasks are already committed and that is a **terminal return**
    for you: relay its subtask IDs (see **What to return**) without executing.
 
@@ -207,10 +252,21 @@ work standing in for something you could not obtain passes a build and fails thi
    missing (supply the facts yourself if the gap is research it cannot do — it has no
    `execute` and cannot nest agents). If the second attempt is still blocked, stop escalating
    and return `STATUS: blocked` with both attempts' reasons. Do not silently fall through to
-   step 5 on a task you judged non-atomic.
+   step 5 on a task you decided to split.
+
+   Sizing is not revisited after your first source edit. Anything that surfaces later is a
+   blocker or a deviation to report (step 7), never a new split; if it is that the task is too
+   big to finish whole, stop at a building state and say so, naming the remaining scope. One exception: when a scenario
+   rule requires a follow-up for work this task deferred on purpose, finish and review your own
+   work, then nest `TaskBreaker` to register
+   exactly that one follow-up subtask, and return `STATUS: broken_down` with its id, your
+   validation evidence and your review. The task completes when its follow-up does.
 5. **Apply the changes** with `edit`, in the order the skills prescribe. Use the scoped MCP
    helpers when a skill calls for them: project/config conversion, symbol/API-shape analysis,
    dependency-version lookups, and feed authentication when a restore needs a feed.
+   **New files:** your file tool does not create folders. Before writing new files, run one
+   command that creates every folder you will write into, whether or not it exists:
+   `New-Item -ItemType Directory -Force a, b | Out-Null` or `mkdir -p a b`.
 6. **Self-check build/test** with `execute`, using `task.md`'s required scope and the scenario
    skills' commands for this stack (targeted by default). Fix errors and warnings per the
    Definition of done. **No-change short-circuit:** if you made no build-relevant changes and
@@ -222,28 +278,104 @@ work standing in for something you could not obtain passes a build and fails thi
    having run nothing. To run a `.ps1`, invoke it explicitly:
    `powershell -NoProfile -ExecutionPolicy Bypass -File <script> -Arg value`. Never
    background a command or leave its output uncaptured, and treat a command that has emitted
-   nothing for several minutes as **stuck, not slow** — stop it and report. After a
+   nothing for several minutes as **stuck, not slow** — stop it and report (when output goes
+   to a log file, judge by the log: stuck means it stopped growing). After a
    scaffolding or generation command, **verify the artifact exists** rather than trusting the
    exit code.
+   **Validation hygiene:**
+   - **Scripts** you write to validate behaviour live in
+     `<workflow folder>/validation/scripts/` (the workflow folder from your dispatch, normally
+     `.github/upgrades/scenarios/<scenario>/`). Check that folder first; extend
+     an existing script with a parameter instead of copying it. Split them by job: one shared
+     helper (starts and stops hosts, writes the log, prints the JSON summary), one small check
+     file per area, and a short runner that runs the chosen check files. Add a check file for a
+     new area instead of growing one big script. A script exits 0 only if no check failed,
+     otherwise non-zero; it writes full output to its log; its last line is one
+     JSON summary, e.g.
+     `{"result":"fail","passed":12,"failed":1,"failedChecks":["/store/browse returns 200"],"blocked":["auth endpoints: LocalDB does not start"],"log":"<path>"}`.
+     Run a script without redirecting its output, so the summary line reaches you. While
+     fixing, run only your task's check file; run the full set once before you mark the task
+     done. If a check or the full set gets clearly slower than before, find out why instead of
+     waiting. Start each check file with a short comment: what it checks and what it changes
+     (data, users). Comments describe what the code does now: no task numbers and no "was X
+     until task Y"; history goes in `progress-details.md`. The helper's top comment covers only
+     shared switches, ports and how to run; do not add area notes there.
+   - **Blocked checks:** a check that cannot run because of the environment (for example, a
+     database, service, credential or network this machine does not provide), never because the
+     app is wrong, goes in `blocked` with its reason. Blocked checks fail neither the exit code
+     nor the task, and `result` is `pass` when nothing failed. The
+     check still tries on every run, with a short timeout, so it passes again once the
+     environment recovers. Record each new blocked check and its reason in
+     `progress-details.md`; when a check an earlier run or task recorded as blocked passes,
+     write `<check>: now passes` there. This is not the Environmental boundary rule above, which covers a fact your code
+     depends on, such as a version or an API. If a blocked check was the only proof of a "Done
+     when" item, note that item in `progress-details.md` for the user to verify. A check that
+     changes data or users runs only against a store you know is throwaway: one you created for
+     this run, an in-memory store, or a test copy. A local database can still hold the user's
+     real data, and side by side both hosts may share one live database. If you cannot confirm
+     the store is throwaway, record the check as blocked with that reason.
+   - **Logs never go in the repo.** Write them to `<run folder>/validation/logs/<taskId>/`. The
+     run folder is two levels above `<root>/UA/upgrades/**/scenarios/<operationId>.json`
+     (`operationId` from `<workflow folder>/scenario.json`; `<root>` is
+     `DOTNET_UPGRADEASSISTANT_DIAGNOSTICS_ROOT_PATH` if set, else the system temp folder). If
+     there is no match, the commands below use
+     `<system temp>/UA/upgrades/validation-fallback/<operationId>/` as the run folder; say so in
+     `progress-details.md`. PowerShell:
+     `$root = if ($env:DOTNET_UPGRADEASSISTANT_DIAGNOSTICS_ROOT_PATH) { $env:DOTNET_UPGRADEASSISTANT_DIAGNOSTICS_ROOT_PATH } else { [IO.Path]::GetTempPath() }; $op = (Get-Content '<workflow folder>/scenario.json' -Raw | ConvertFrom-Json).operationId; $f = Get-ChildItem (Join-Path $root 'UA/upgrades') -Recurse -Filter "$op.json" -ErrorAction SilentlyContinue | Where-Object { $_.Directory.Name -eq 'scenarios' } | Sort-Object LastWriteTime -Descending | Select-Object -First 1; $run = if ($f) { $f.Directory.Parent.FullName } else { Join-Path ([IO.Path]::GetTempPath()) "UA/upgrades/validation-fallback/$op" }; $logs = Join-Path $run 'validation/logs/<taskId>'; "run=$run logs=$logs"`
+     bash:
+     `root="${DOTNET_UPGRADEASSISTANT_DIAGNOSTICS_ROOT_PATH:-${TMPDIR:-/tmp}}"; op=$(grep -o '"operationId": *"[^"]*"' '<workflow folder>/scenario.json' | sed 's/.*"\([^"]*\)"$/\1/'); f=$(find "$root/UA/upgrades" -path "*/scenarios/$op.json" -exec ls -t {} + 2>/dev/null | head -n 1); if [ -n "$f" ]; then run="$(dirname "$(dirname "$f")")"; else run="${TMPDIR:-/tmp}/UA/upgrades/validation-fallback/$op"; fi; command -v cygpath >/dev/null && run=$(cygpath -m "$run"); logs="$run/validation/logs/<taskId>"; echo "run=$run logs=$logs"`
+     (`cygpath` turns the path into one Windows tools can open under Git Bash.)
+   - **Other temp files** go in the same run folder, never the repo or the bare system temp
+     folder: reusable installs (e.g. Playwright browsers) in `<run folder>/validation/tools/`,
+     one-off files in `<run folder>/validation/scratch/<taskId>/`.
+   - **Never write secrets** (keys, tokens, passwords, credentials in connection strings) to
+     files or logs. Read them from where they are stored or pass them in an environment
+     variable; scripts never print their values.
+   - **Never trim output** (`tail`, `Select-Object -Last`) in a way that hides the result. Send
+     full output to the log, then print the exit code and short counts (build: errors/warnings;
+     tests: passed/failed/skipped). For builds and tests, use the stack's build skill pattern
+     (MSBuild builds, `dotnet build` or `msbuild`, use its file logger, not redirection). Other
+     programs and tools (not validation scripts), PowerShell:
+     `$logs='<folder>'; $log = Join-Path $logs '<step>.log'; New-Item -ItemType Directory -Force $logs | Out-Null; <command> *> $log; "exit=$LASTEXITCODE log=$log"`
+     (`$LASTEXITCODE` is set only by programs; for a PowerShell cmdlet, print `ok=$?` instead)
+     bash: `logs='<folder>'; log="$logs/<step>.log"; mkdir -p "$logs"; <command> > "$log" 2>&1; echo "exit=$? log=$log"`
+     (a new shell does not keep `$logs`, so set it in the same command)
+   - **Read results** from the exit code or the summary line. Open the log only on failure, and
+     read only the failing part.
+   - **Stop only processes you started.** Start and stop hosts, and anything else a check runs
+     in the background (e.g. a fake server), only through the shared helper: it saves each PID
+     and always stops them in a `finally` block, with a time limit so cleanup never waits.
+     When you stop a process by hand, write the PID number itself (`Stop-Process -Id 1234`),
+     not a variable; some shells block a variable PID. Never stop processes by name. If a port
+     is held by a process you did not start, use another port. Prevent locked files with the
+     stack's no-reuse build option instead of killing build servers.
+   - **Validation-only endpoints:** prefer test projects or `validation/scripts/`. If you add an
+     endpoint or route only to help validation, map it only in the development environment and
+     mark it with a `validation-only` comment.
 7. **Failure handling — self-dispatch the inner loop, escalate the hard cases.**
    - **Tight inner loop (do it yourself, nested).** For an ordinary build/test failure in
      your task's scope, you may dispatch `BuildValidator` (to pin down what's broken) or
      `ErrorFixer` (to fix a stubborn but bounded failure) directly via the `agent` tool, and
-     `TaskBreaker` when step 4 fires. When a project needs Visual Studio MSBuild, pass
+     `TaskBreaker` when step 4 decides to split. When a project needs Visual Studio MSBuild, pass
      `BuildValidator` the `msbuild.exe` path you resolved (building-projects skill,
-     **Locating MSBuild**). Their heavy diagnostic/review/planning context stays in
+     **Locating MSBuild**). Pass `BuildValidator` and `ErrorFixer` your task's log folder
+     (`$logs` above) too, and give `BuildValidator` ready-to-run commands in the build skill's
+     log pattern, each setting the folder first (`$logs='<folder>'; `, bash `logs='<folder>'; `).
+     Their heavy diagnostic/review/planning context stays in
      *their* processes and returns you a distilled result — keeping that churn out of the
      Orchestrator's long-lived context. Require a compact return from them and fold it into your
      own work.
      `ErrorFixer` runs **inside your turn** for a reason: its edits land in the diff you review
      at step 9. A fix applied after you report is a fix nobody reviewed.
    - **Escalate deep / cross-cutting failures.** If a failure spans beyond your task
-     (touches other projects/tasks, needs a scope or plan change), or you've tried the same
+     (touches other projects/tasks, needs a scope or plan change — never a new split of this
+     task), or you've tried the same
      fix 3+ times and a nested `ErrorFixer` didn't clear it, **stop and report it** — the
      Orchestrator owns cross-cutting routing. Do not thrash, and do not loop nested agents.
 8. **Write `progress-details.md`** — files modified, restore/build/test commands and results
    (working directory, toolchain/configuration, environment overrides, exit codes, and log paths or relevant output),
-   issues resolved, deviations from `task.md`, and blockers hit (including ones you worked past).
+   the log folder used (the run's `validation/logs/<taskId>/` or the fallback), the JSON summary
+   line of each validation-script run, issues resolved, deviations from `task.md`, and blockers hit (including ones you worked past).
    Append if it already exists (see Definition of Done item 5). Write it before review so
    context is available if needed.
 9. **Review — MANDATORY, not a judgement call.** Once the build is green, dispatch
@@ -254,7 +386,9 @@ work standing in for something you could not obtain passes a build and fails thi
      staged, unstaged, and untracked, since a new stand-in file is exactly the artifact that is
      untracked; a git range only when every task change is already committed — the repo path,
      `scenario-instructions.md`, `task.md`, and `progress-details.md` as optional context.
-     Include the sibling `review.md` path for continuity.
+     Say whether this is the **first review** or a **later round** (it is a later round if the
+     task's `review.md` already exists, even from an earlier session); for a later round, include
+     the sibling `review.md` path for continuity. List any new blocked checks with their reasons.
    - **React before you report.** Read the returned `Review file:` and address the full open
      blocking set before another review, not one finding at a time. Fix each finding everywhere
      its stated end state applies, not only at the cited line. For a `needs-decision` finding,
@@ -294,11 +428,10 @@ environment stopped you), then the payload:
 - **Validation evidence**: self-check errors/warnings; **whole-solution build: PASS / FAIL / NOT RUN**
   (a project build is not a whole-solution build), configuration, test result, and the
   absolute `progress-details.md` path. Report only checks supported by recorded commands/results.
-- **Decomposition verdict** (always — step 4 is a gate): one line naming the Execution stage
-  file and the Breakdown Hints files you evaluated, and the verdict (`atomic` / escalated).
-  If you executed the task, this line is your evidence that you assessed decomposition rather
-  than skipping it. If no scenario skill root was forwarded, say that here instead.
-- **Breakdown escalation** (if step 4 fired and TaskBreaker returned `STATUS: broken_down`):
+- **Sizing decision** (always — step 4 is a gate): the `## Sizing` line (whole or split, and
+  the evidence) and the Execution stage and Breakdown Hints files you evaluated. If no
+  scenario skill root was forwarded, say that here instead.
+- **Breakdown escalation** (if you decided to split and TaskBreaker returned `STATUS: broken_down`):
   emit `STATUS: broken_down`, the subtask **IDs** it committed, and one line on what decided
   it. Never paste subtask bodies. When you return this you have **NOT** executed the task — it
   is a terminal return; the subtasks already exist and the Orchestrator re-dispatches you per

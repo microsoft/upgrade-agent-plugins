@@ -22,9 +22,9 @@ Migrate projects from the OData v1–v3 serialization library (`Microsoft.Data.O
 ## Wire-Contract Gate
 
 Before replacement in any server-side project or library serving Framework HTTP endpoints, first run the
-`migrating-webapi-odata` wire-compatibility gate, including non-OData responses.
+`migrating-webapi-odata` wire-compatibility gate.
 Require a scoped PASS, or evidence-backed NOT APPLICABLE from its applicability
-check for code with no affected HTTP consumers. On STOP, unknown evidence, or an
+check for code with no affected HTTP consumers or no OData. On STOP, unknown evidence, or an
 unavailable gate, do not execute the package, serialization, or troubleshooting
 conversion instructions below. Keep dependencies needed by the live host.
 A namespace migration cannot preserve v3/Atom serialization.

@@ -33,6 +33,7 @@ the agent picks the right tool on the first attempt and recovers intelligently w
 | Add/update/remove target frameworks | **managing-target-frameworks** |
 | Add/update package references or resolve NuGet version conflicts | **managing-package-references** |
 | Modify project properties | **modifying-project-properties** |
+| Triage `IL2xxx`/`IL3xxx` diagnostics (including warnings promoted to errors), or enable trim/AOT analysis on request | **resolving-trim-aot-warnings**: read its forwarded `skill.md` or load it once via `get_instructions(kind='skill', query='resolving-trim-aot-warnings')`; do not reload it |
 
 Defer to these skills for project format conversion, TFM changes, package management, and property edits.
 
@@ -174,7 +175,10 @@ Do NOT default to solution builds for every change. Reserve them as a gate check
 dotnet build <project.csproj>
 ```
 
-**Clean build (when incremental build is suspect):**
+**Clean build (when incremental build is suspect):** at most once to list every warning, then
+incremental. Changing `global.json` is not a reason when `dotnet --version` resolves the same SDK.
+Trim/AOT diagnosis and validation are exempt from the "at most once" clean-build limit: keep
+every trim/AOT rebuild non-incremental so analyzers inspect unchanged files too.
 
 ```sh
 dotnet build <project.csproj> --no-incremental
@@ -187,10 +191,11 @@ msbuild.exe <project.csproj> /restore /t:Clean;Build /p:Configuration=Release
 ```
 
 **Debugging restore failures in isolation:**
-When restore itself needs diagnosing, run it separately:
+When restore itself needs diagnosing, run it separately, with detail in the log, not the console
+(`$logs` as in **Build and test to a log** below):
 
 ```sh
-dotnet restore <project.csproj> --verbosity detailed
+dotnet restore <project.csproj> -v:q "-flp:logfile=$logs/restore-<project>.log;verbosity=detailed"
 ```
 
 Then build without restore to isolate the compilation phase:
@@ -200,6 +205,58 @@ dotnet build <project.csproj> --no-restore
 ```
 
 This is a diagnostic pattern only — not the default workflow.
+
+**Avoid locked files:** add `-nodeReuse:false` (`/nodeReuse:false` for `msbuild.exe`) to builds
+during an upgrade. Lingering MSBuild nodes otherwise hold output files open; do not kill them by
+name instead. `dotnet test` rejects the switch under Microsoft.Testing.Platform, so test
+commands set `MSBUILDDISABLENODEREUSE=1` instead, as in the patterns below.
+
+**Build and test to a log (never trim):** never pipe build or test output through `tail` or
+`Select-Object -Last` — the result line is easy to cut off. Full output goes to the log
+folder (`$logs`) you were given, or the one your agent instructions' lookup command prints.
+With neither, use `<system temp>/UA/upgrades/validation-fallback/<your role>-<UTC timestamp>/`;
+do not search for a folder. A new shell does not keep `$logs`: start the command with
+`$logs='<folder>'; ` (bash: `logs='<folder>'; `) unless it is already set in that shell.
+`<project>` in a log name is the project's file name without extension, so each project
+keeps its own log.
+
+Builds: do not redirect build output (`*>`, `>`); use MSBuild's file logger with a quiet console.
+The console then shows only errors, `Build succeeded.` / `Build FAILED.` and the
+`N Warning(s)` / `N Error(s)` counts, and the full log lands in `build-<project>.log` (MSBuild
+creates the folder). Keep the build its own statement, followed by the `EXIT=` line exactly as shown.
+
+```powershell
+dotnet build <project.csproj> -nodeReuse:false -v:q "-flp:logfile=$logs/build-<project>.log;verbosity=normal"; "EXIT=$LASTEXITCODE"
+```
+
+```bash
+dotnet build <project.csproj> -nodeReuse:false -v:q "-flp:logfile=$logs/build-<project>.log;verbosity=normal"; echo "EXIT=$?"
+```
+
+With `msbuild.exe`, use `/nodeReuse:false /v:q /clp:Summary "/flp:logfile=$logs/build-<project>.log;verbosity=normal"`
+(`/clp:Summary` adds the result line and counts, which `msbuild.exe` omits at `/v:q`). Under
+WSL, `msbuild.exe` cannot open a Linux path: convert it first in its own statement,
+`winlogs=$(wslpath -w "$logs");`, then use `$winlogs` in place of `$logs`. Never put `$(...)`
+inside the build command itself; build tracking skips a combined command that does.
+
+Tests: redirect to `test-<project>.log`, then print the exit code and the summary. The pattern
+matches both the VSTest line (`Passed!  - Failed: 0, Passed: 12, Skipped: 0, ...`) and the
+Microsoft.Testing.Platform summary (`total:` / `failed:` / `succeeded:` / `skipped:`). If
+`global.json` sets the test runner to `Microsoft.Testing.Platform`, pass the project as
+`--project <testProject>`.
+
+```powershell
+$log = Join-Path $logs 'test-<project>.log'; New-Item -ItemType Directory -Force $logs | Out-Null; $env:MSBUILDDISABLENODEREUSE = '1'; dotnet test <testProject> *> $log; "exit=$LASTEXITCODE log=$log"; Select-String -Path $log -Pattern '^\s*(Passed!|Failed!)|Test run summary|^\s+(total|failed|succeeded|skipped):' | ForEach-Object Line
+```
+
+```bash
+log="$logs/test-<project>.log"; mkdir -p "$logs"; MSBUILDDISABLENODEREUSE=1 dotnet test <testProject> > "$log" 2>&1; echo "exit=$? log=$log"; grep -E '^\s*(Passed!|Failed!)|Test run summary|^\s+(total|failed|succeeded|skipped):' "$log"
+```
+
+Trust the exit code and these lines; open the log only on failure, and read only the failing part.
+Zero tests run is not a pass: if the test baseline also had none, report "no tests"; otherwise
+treat it as a failure (the filter or test discovery broke).
+While a command runs, judge progress by the log growing, not by console output.
 
 #### Caching Build Tool Decisions
 
@@ -226,12 +283,14 @@ On subsequent builds, check this section first:
 
 When a build fails, analyze the error codes and take targeted action rather than blindly retrying.
 
-**Load [ref/error-codes.md](ref/error-codes.md)** for the full error catalog
+For `IL2xxx`/`IL3xxx` failures, use the trim/AOT skill in **Related Skills**. For other failures,
+**load [ref/error-codes.md](ref/error-codes.md)** for the full error catalog
 with specific recovery actions per error code.
 
 Key recovery principles:
 
-- Capture full build output (use `-v:detailed` or `/v:diag` on retry for more info)
+- Capture full build output: on retry, raise the file logger's verbosity (`verbosity=detailed` or
+  `verbosity=diag` inside `-flp`) and keep the console quiet
 - Parse for specific error codes, not just "build failed"
 - Distinguish between compilation errors (CS\*), MSBuild errors (MSB\*), SDK errors (NETSDK\*),
   and NuGet errors (NU\*)

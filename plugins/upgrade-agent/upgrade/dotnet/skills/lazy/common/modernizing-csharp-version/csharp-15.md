@@ -106,17 +106,19 @@ foreach (var x in new[] { 1, 2 })
 }
 ```
 
-### `ref readonly` synthesized delegates require `InAttribute`
+### `ref readonly` synthesized delegates and local functions require `InAttribute`
 **Severity:** Compile error
 **Introduced:** VS 2026 v18.3
 
-When the compiler synthesizes a delegate for a `ref readonly` returning method group or lambda,
-it now correctly emits `InAttribute` metadata, which requires the type to be available.
+When the compiler synthesizes a delegate for a `ref readonly`-returning method group or lambda,
+or compiles a `ref readonly`-returning local function, it now emits `InAttribute` metadata, which
+requires `System.Runtime.InteropServices.InAttribute` to be available.
 
 ```csharp
 // May fail with: CS0518: Predefined type 'System.Runtime.InteropServices.InAttribute'
 // is not defined or imported
 var d = this.MethodWithRefReadonlyReturn;
+ref readonly int Local() => ref _value;
 
 // FIX: ensure the project references an assembly defining InAttribute
 // (standard on .NET Core / .NET 5+; issue mainly on .NET Framework)
@@ -157,7 +159,35 @@ void M() { }
 void M() { }
 ```
 
-### Parsing of `with` within a switch-expression-arm
+### `closed` and `union` are contextual keywords in type declarations
+**Severity:** Compile error (CS9380, CS1519, CS9370)
+**Introduced:** C# 15 / .NET 11 SDK
+
+Types or aliases named `closed` or `union` without `@` escaping fail in C# 15. Inside a type, a
+member declaration starting with `closed` is parsed as a modifier (`CS1519`), and a declaration
+starting with `union` followed by a name is parsed as a union declaration (`CS9370`).
+
+```csharp
+// BREAKS in C# 15:
+class closed { }        // CS9380
+class union { }
+class C
+{
+    closed _c;          // CS1519
+    union _u;           // CS9370
+}
+
+// FIX: escape the identifier with '@' or rename the type
+class @closed { }
+class @union { }
+class C
+{
+    @closed _c;
+    @union _u;
+}
+```
+
+### Parsing of `when` within a switch-expression-arm
 **Severity:** Parsing change
 **Introduced:** VS 2026 v18.4
 

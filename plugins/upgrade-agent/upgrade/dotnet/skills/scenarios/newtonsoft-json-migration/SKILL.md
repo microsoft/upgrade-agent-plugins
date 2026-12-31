@@ -18,13 +18,20 @@ metadata:
 
 During assessment, identify Framework HTTP hosts and dependent libraries whose
 response models or serialization this change touches. Before planning replacement
-for those scopes, load `migrating-webapi-odata` and apply its compatibility gate,
-including non-OData responses. Require a scoped PASS, or evidence-backed
-NOT APPLICABLE from its applicability check for code with no affected HTTP consumers.
+for those scopes, check them for OData and, when OData is present or unknown, load
+`migrating-webapi-odata` and apply its compatibility gate to that OData scope.
+Require a scoped PASS, or evidence-backed NOT APPLICABLE from its applicability
+check for code with no OData.
 On STOP, unknown evidence, or an unavailable gate, retain the original serializer
 and dependencies; do not put that scope into automatic conversion or cleanup.
-Add `#skill:migrating-webapi-odata` and the record path to affected tasks and
-their children. Direct invocation of this scenario follows the same prerequisite.
+Add `#skill:migrating-webapi-odata` and the record path to tasks, and children, that
+touch that OData scope; give other children only the record path.
+
+JSON/XML responses without OData do not take that gate. Before changing their
+serializer, the feature skill's Serialization Prerequisite loads
+`migrating-mvc-content-negotiation` to complete its Serialization Naming Inventory and
+response baseline. Unknown external consumers do not block this work; keep the
+response shape and verify it against the baseline. Direct invocation of this scenario follows the same prerequisites.
 
 ## 1. Assessment
 

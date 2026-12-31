@@ -4,10 +4,10 @@ The four React **core** packages — `react`, `react-dom`, `@types/react`, `@typ
 
 These rules constrain how the React group is processed within the standard `typescript_upgrade_package_dependency_group` flow — they do **not** replace it. When you make that call:
 
-- **Pass the whole group as it enters Phase 2.** For an all-packages request that's the entire scan group; for a scoped request it's the requested packages plus the peers confirmed in Phase 0 (with the React core four always included, per [peer-dependencies.md](./peer-dependencies.md)).
+- **Pass the whole group as it enters Phase 2.** For an all-packages request that's the entire scan group; for a scoped request it's the requested packages plus the peers confirmed in Phase 0 (with the React core four always included, per `peer-dependencies.md` in the `typescript-dependencies-upgrade` skill).
 - **Do not strip the call down to just the core four.** The scan grouped these packages because they are peer-coupled and meant to upgrade together; dropping the rest is what creates the install/peer conflicts this skill exists to avoid.
 - **Upgrade "react"-named members to their own requested target, or their own latest version when untargeted—not React's version.** Group members that merely have "react" in their name (`react-icons`, `html-react-parser`, `react-helmet`, etc.) are still upgraded, but are NOT forced onto React's major number (there is no `react-icons@19` that tracks React 19).
-- **Revert, don't pre-exclude, a broken non-core member.** If upgrading one of those non-core members introduces breakage you can't resolve, fall back to reverting just that package per [upgrade-packages.md](./upgrade-packages.md) — don't pre-emptively exclude it from the group.
+- **Revert, don't pre-exclude, a broken non-core member.** If upgrading one of those non-core members introduces breakage you can't resolve, fall back to reverting just that package as **Upgrading a dependency group** in the `typescript-dependencies-upgrade` skill describes — don't pre-emptively exclude it from the group.
 
 `applicableGuidance` — the ordered list of guidance entries returned in the `typescript_scan_dependencies` response (defined in SKILL.md and generate-plan.md) — includes a `react/<major>.md` entry for each React major the upgrade crosses. **Reading every per-major file it lists is REQUIRED — do not skip them and do not treat them as optional reference.** Read them in full and apply them cumulatively: each documents the breaking changes introduced in that major, and a single-shot jump (e.g. 17 → 19) must still handle every major it passes through. The Pre-upgrade audit table below is a *detection* checklist only — it tells you what to grep for, not how to fix it, and it is **not** a substitute for the per-major files, which carry the fix details, TS-specific failure modes, and ecosystem peer requirements the table omits. Do NOT rationalize skipping them ("react.md already summarized the highlights", "the per-major file is probably just a longer version of the table", "I'll consult it only if I get stuck"). Read only the files the scan listed — don't read per-major files it didn't list.
 
@@ -117,7 +117,7 @@ When `typescript_install_dependencies` fails with peer-dependency errors:
 ## Validation
 
 - The standard Phase 3 `typescript_compile_package` call still applies — do not skip it.
-- Invoke the `typescript-runtime-validation` skill in upgrade mode — REQUIRED. React breakages (strict-mode behavior, removed APIs, hydration) often surface only at runtime. Follow the Phase 3 rules in [SKILL.md](./SKILL.md).
+- Invoke the `typescript-runtime-validation` skill in upgrade mode — REQUIRED. React breakages (strict-mode behavior, removed APIs, hydration) often surface only at runtime. Follow the Phase 3 rules in the `typescript-dependencies-upgrade` skill.
 
 ## Telemetry
 

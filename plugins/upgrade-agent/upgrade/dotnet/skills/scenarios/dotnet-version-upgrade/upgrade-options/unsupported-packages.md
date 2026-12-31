@@ -58,13 +58,10 @@ usage traits — never a per-package code search:
 ## The choice — default resolution when no known replacement exists
 
 **Default logic**:
-- Recommend **Defer Resolution** if:
-  - > 3 unknown packages (too many to research in one pass), OR
-  - Bottom-up strategy selected and an unknown package sits in a project other projects
-    depend on (that tier must build before the next starts)
-- Recommend **Resolve Inline** if:
-  - 1-3 unknown packages, none in a depended-on project under Bottom-up — small enough to
-    research inline
+- Recommend **Resolve Inline**, whatever the count. Stubs are never the default: select
+  **Defer Resolution** only on the user's own request. Many unknown packages, or one in a
+  depended-on project under Bottom-up, is a reason to mention Defer Resolution as the
+  alternative, not to recommend it.
 - Recommend **Compatibility Mode** only if:
   - Package is a transitive dependency not directly referenced, OR
   - Package is Windows-only and Windows Compatibility Pack already selected (Windows Native APIs option)
@@ -74,14 +71,14 @@ other options, 1 unknown." The plan and `scenario-instructions.md` repeat these 
 never the assessment's incompatible total, which also counts deprecated packages.
 
 **Options**:
-- **Resolve Inline** *(default for small count)* — research and resolve each
+- **Resolve Inline** *(default)* — research and resolve each
   incompatible package within the same task; no stubs and no deferred work. For single-TFM projects: removes old
   reference, adds replacement or rewrites consuming code. For multi-targeted
   projects: conditions the old reference to the old TFM and adds the replacement
   for the new TFM.
-- **Defer Resolution** *(default for large count)* — make the project compile
-  without the package by generating minimal type stubs, then create follow-up
-  tasks for real replacements; costs a stub per missing type and a later task each. For single-TFM projects: removes incompatible
+- **Defer Resolution** *(only on the user's request)* — make the project compile
+  without the package by generating minimal type stubs; the task that creates them
+  registers one follow-up subtask for all of its stubs; costs a stub per missing type. For single-TFM projects: removes incompatible
   package reference. For multi-targeted projects: conditions the package to the
   old TFM only. See `execution.md` Decomposition Rules for stub resolution
   task structure.
@@ -92,5 +89,5 @@ never the assessment's incompatible total, which also counts deprecated packages
 
 **Stored as**: `Upgrade Options > Compatibility > Unsupported Packages`
 
-**Affects**: Task decomposition (stub resolution subtasks when deferred),
+**Affects**: Task decomposition (one stub follow-up subtask per stub-creating task when deferred),
 execution approach for package failures.

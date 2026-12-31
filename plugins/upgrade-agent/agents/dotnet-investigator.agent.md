@@ -64,7 +64,7 @@ not look" as "it does not exist" is how a correct change gets reported as a fabr
 
 Format: `STATUS | what was asked | the fact, or the reason it is unconfirmed`.
 
-`get_supported_package_version` answers "the latest version supporting this target framework is X".
+`get_supported_package_version` answers "the version to use for this target framework is X".
 It does not answer "version Y exists". Always report the version it returned, and report
 `CONFIRMED` only when that version is the one you were asked about. Otherwise report `UNCONFIRMED`
 with the returned version quoted — a version *lower* than the one asked about is a meaningful fact,

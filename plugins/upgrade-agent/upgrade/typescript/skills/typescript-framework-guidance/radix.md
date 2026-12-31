@@ -30,7 +30,7 @@ Radix ships as **one cluster that must move together**:
 - **Radix is therefore an all-or-nothing group.** Upgrade **every** `@radix-ui/*` package present in
   the manifest together, or **none** of them. A partial Radix upgrade is *worse than no upgrade*: it
   desynchronizes internal pins that were previously consistent. This is a **required** compatibility
-  group (like the React core) — see [peer-dependencies.md](./peer-dependencies.md). If the cluster
+  group (like the React core) — see `peer-dependencies.md` in the `typescript-dependencies-upgrade` skill. If the cluster
   genuinely cannot be moved as a unit, leave the whole cluster at its current versions and report
   why; do **not** ship a subset.
 
@@ -46,7 +46,7 @@ Radix ships as **one cluster that must move together**:
   If `@types/react` does not match the installed `react` major, that is a **check-and-report** item,
   not something to fix here: both type packages are declared as **optional** peers with the range `*`,
   so a mismatch never fails the install and surfaces only at compile time. Report it and route the
-  change through the normal React/peer flow ([peer-dependencies.md](./peer-dependencies.md)); do not
+  change through the normal React/peer flow (`peer-dependencies.md` in the `typescript-dependencies-upgrade` skill); do not
   add it to the Radix lockstep set. Recent Radix releases are dominated by React 19/19.2 fixes (stale
   `onEscapeKeyDown`/`onDismiss` handlers on React 19.2; infinite re-render loops in React 19 from
   unstable composed-ref callbacks; `Slot` re-render loops from a new ref callback each render; focus
@@ -73,7 +73,7 @@ So, before calling `typescript_upgrade_package_dependency_group`:
    unified `radix-ui`. That intersection is the lockstep set.
 2. **Everything else in that dependency group is NOT part of the Radix requirement.** `react`,
    `react-dom`, `@types/react`, `@types/react-dom`, `next`, and every other ecosystem package follow
-   the **normal opt-in peer flow** in [peer-dependencies.md](./peer-dependencies.md). They are in the
+   the **normal opt-in peer flow** in `peer-dependencies.md` in the `typescript-dependencies-upgrade` skill. They are in the
    group because they are peers, not because Radix needs them moved.
 3. **Never let a Radix upgrade introduce a major bump in a non-Radix package.** If resolving the Radix
    set appears to require one, that is a signal to stop and report — not to proceed. The only
@@ -202,7 +202,7 @@ apply only when crossing that `@radix-ui/themes` major.
   shared internal is the signal that the cluster is coherent.
 - Invoke the `typescript-runtime-validation` skill in upgrade mode — REQUIRED. Radix is a headless UI
   library: focus management, dismiss/escape behavior, portal mounting, and the Themes token renames
-  regress at runtime with no compile error. Follow the Phase 3 rules in [SKILL.md](./SKILL.md).
+  regress at runtime with no compile error. Follow the Phase 3 rules in the `typescript-dependencies-upgrade` skill.
 
 ## Telemetry
 

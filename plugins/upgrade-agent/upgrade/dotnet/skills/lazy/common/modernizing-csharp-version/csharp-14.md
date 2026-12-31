@@ -345,6 +345,16 @@ Assert.Equal([2], x.AsSpan());     // fix: be explicit
 int[] x = new[] { 1, 2, 3 };
 var y = x.Reverse();               // was Enumerable.Reverse, now MemoryExtensions.Reverse
 var y = Enumerable.Reverse(x);     // fix: call explicitly
+
+// Expression trees — array.Contains(...) binds to MemoryExtensions.Contains instead of Enumerable.Contains:
+Expression<Func<int[], int, bool>> pred = (arr, n) => arr.AsEnumerable().Contains(n); // fix
+
+// ReadOnlySpan preferred over Span — MemoryMarshal.Cast may fail without .AsSpan():
+Span<ulong> y2 = MemoryMarshal.Cast<double, ulong>(d.AsSpan());
+
+// Covariant array passed to Span<T> overload throws ArrayTypeMismatchException at runtime:
+object[] objs = new string[] { "a" };
+Consume(objs.AsEnumerable());      // fix: avoid binding to Span<object>
 ```
 
 ### Partial interface properties/events are now implicitly virtual and public

@@ -74,12 +74,18 @@ are added incrementally as each controller is migrated.
 
 ## Migrate Task Subtask Ordering
 
-The migrate task is broken into subtasks. The ordering is critical for testability:
+The migrate task splits per controller: choosing Side-by-side asks for incremental cutover,
+which is a checkpoint under **Task sizing**. One subtask moves one controller and its route
+through the proxy, together with the views, partials and static assets it renders (MVC: the first
+one also brings the shared layout, `_ViewStart` and `_ViewImports`). Copy what is shared and
+keep the originals while the old host still serves routes that use them, so each move can be tested
+and released on its own. Order the subtasks for
+testability:
 
 ```
 [Non-auth controllers, simplest first]
-  xx.01-{feature}-controllers    ← one subtask per controller
-  xx.02-{feature}-controllers    ← ordered simplest → most complex
+  xx.01-{controller}             ← one subtask per controller
+  xx.02-{controller}             ← ordered simplest → most complex
   ...
 
 [Middleware pipeline]
@@ -89,7 +95,7 @@ The migrate task is broken into subtasks. The ordering is critical for testabili
   xx.NN-auth                     ← single subtask, after middleware
 
 [Auth-dependent controllers]
-  xx.NN-{auth-feature}-controllers  ← ONLY after auth is working
+  xx.NN-{auth-controller}        ← one per controller, ONLY after auth is working
 ```
 
 **Auth-protected controllers MUST come AFTER the auth subtask, not before.**
@@ -120,17 +126,19 @@ after the first wave, the file lists routes that no longer serve anything.
 Read each controller file to assess complexity — constructor dependencies,
 auth requirements, action count, use of complex features (child actions,
 custom filters, model binders), and any other signals that indicate migration
-difficulty. Group by feature area (folders, naming, areas). Order: simplest
-first, auth-dependent last.
+difficulty. Use feature areas (folders, naming, areas) only to order adjacent
+subtasks.
 
-**One controller per subtask — no grouping.** Order: simplest
-first, auth-dependent last. Complex controllers with many dependencies
-get the same treatment as simple ones — one subtask each.
+**One controller per subtask.** Put controllers in one subtask only when they cannot be routed
+separately — they share one route prefix, or one cannot work without the other's state. Order:
+simplest first, auth-dependent last.
 
 ### Per-unit dependency discovery (when starting each subtask)
 
 Use `get_code_dependencies` on the controller(s) in the current unit to
-discover explicit code dependencies — services, models, views, packages.
+discover explicit code dependencies — services, models, views, packages. When the
+subtask's `## Inherited from split` section already records them, verify those instead
+of rediscovering them.
 Then also check for **implicit dependencies** not visible in the code graph:
 - Review baseline: which HTTP modules, handlers, or Global.asax events affect
   this controller's endpoints?
@@ -164,9 +172,9 @@ Fix any gaps before porting the controller code. Document in task.md.
 
 After all controller, middleware, and auth subtasks are complete:
 
-### Views and static assets (MVC only)
-Migrate views, layouts, and static files to the Core project.
-See the main skill's Views and Static Assets section.
+### Remaining views and static assets (MVC only)
+Move any views, layouts and static files no controller subtask took, or remove the ones nothing
+uses. See the main skill's Views and Static Assets section.
 
 ### Reference cleanup
 - Re-point test project references from old web project to new Core project
@@ -174,7 +182,7 @@ See the main skill's Views and Static Assets section.
 - Remove compatibility shims or adapter layers no longer needed
 - Verify solution builds with 0 errors after reference changes
 
-### Final verification
+### Final checks (part of the last subtask, never a subtask of their own)
 - Re-run `analyze_route_ownership` against both projects. Every route this wave moved
   should have its coverage confirmed. The one expected exception is `Unknown` with
   `OpaqueRegistrar` caused by the proxy's own pipeline code, such as the scaffold's

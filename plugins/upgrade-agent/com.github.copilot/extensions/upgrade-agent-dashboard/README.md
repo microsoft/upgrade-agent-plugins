@@ -48,11 +48,11 @@ You'll need the following installed before running or installing this extension:
   Make sure you're on a build that supports the canvas extension API.
 - **Node.js 20 or newer** — the extension uses TypeScript, React, and ES modules. `node --test`
   is used for unit tests, so 20+ is required. Verify with `node --version`.
-- **npm 10 or newer** — ships with Node 20. Used to install peer dependencies
-  and run the test scripts. Verify with `npm --version`.
-- **`@github/copilot-sdk`** — declared as a **peer** dependency. The host
-  Copilot app provides this at runtime when the extension is loaded as a
-  canvas. Use `npm ci --omit=peer` when building or testing locally.
+- **pnpm 12.23.0** — installs dependencies and runs the scripts. Install it with
+  `npm install -g pnpm@12.23.0`; verify with `pnpm --version`.
+- **`@github/copilot-sdk`** — not declared as a dependency. The host
+  Copilot app provides it at runtime when the extension is loaded as a
+  canvas, so local builds and tests run without it.
 - **PowerShell 5.1+ or `cmd.exe`** — for running `install-local.ps1` /
   `install-local.cmd`. The cmd variant exists specifically so you don't
   need PowerShell.
@@ -73,7 +73,7 @@ binary described here.
 
 The `upgrade-agent-dashboard` command only needs Node + a
 target repo — the GitHub Copilot App is not required for that mode. Its source
-is `bin/upgrade-agent-dashboard.ts`; `npm run build` emits the executable
+is `bin/upgrade-agent-dashboard.ts`; `pnpm run build` emits the executable
 `dist/upgrade-agent-dashboard.mjs`.
 
 ## What it shows
@@ -249,20 +249,20 @@ canvas allowlist copies `canvas/app/` wholesale, so no new asset path has to be
 added to it.
 
 ```powershell
-npm ci --omit=peer
-npm run lint
-npm run typecheck
-npm run build
-npm run test:unit
-npm run test:e2e
+pnpm ci
+pnpm run lint
+pnpm run typecheck
+pnpm run build
+pnpm run test:unit
+pnpm run test:e2e
 ```
 
-`npm run lint` runs Biome without formatting or rewriting files. Warnings and
+`pnpm run lint` runs Biome without formatting or rewriting files. Warnings and
 errors fail; the existing per-rule `info` baseline remains nonblocking.
-`npm run test:unit` (and therefore `npm test`) includes lint before typecheck
+`pnpm run test:unit` (and therefore `pnpm test`) includes lint before typecheck
 and build. CI invokes the same lint command before its prebuilt unit-test runner.
 
-`npm run build` emits `canvas/app/index.html`, hashed Vite assets under
+`pnpm run build` emits `canvas/app/index.html`, hashed Vite assets under
 `canvas/app/assets/`, generated `dist/extension.mjs`, and generated
 `dist/upgrade-agent-dashboard.mjs`, plus individual generated helpers under
 `dist/lib/`. These outputs are ignored and must be regenerated after editing
@@ -302,7 +302,7 @@ The runtime discovers only a root file named `extension.mjs`; it does not use
 `package.json.main`. Installers therefore flatten generated
 `dist/extension.mjs` to root `extension.mjs`, which registers the canvas at
 `joinSession({ canvases: [...] })`. After editing extension code in symlink
-mode, run `npm run build`, then call `extensions_reload` (or restart the agent)
+mode, run `pnpm run build`, then call `extensions_reload` (or restart the agent)
 to pick it up.
 
 ## Canvas surface

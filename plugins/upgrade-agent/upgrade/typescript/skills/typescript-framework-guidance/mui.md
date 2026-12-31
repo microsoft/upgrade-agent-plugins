@@ -24,7 +24,7 @@ The upgrade tool resolves each package to its explicit requested target when pre
 Bump versions and reinstall **before** touching source, then run codemods and manual fixes.
 
 1. **Bump the coordinated core cluster together** to the target major via `typescript_upgrade_package_dependency_group` — core, icons, and Emotion in one group. Do not automatically align MUI X to the core major; for Material UI v5 → v6 and v6 → v7, leave MUI X unchanged unless it is being migrated separately.
-2. **Reinstall** with `typescript_install_dependencies`. If install reports a peer conflict, inspect the reported peer range and align only the packages it identifies (see "Peer-dep resolution" in [peer-dependencies.md](./peer-dependencies.md)); do not infer that MUI X must share the Material UI major.
+2. **Reinstall** with `typescript_install_dependencies`. If install reports a peer conflict, inspect the reported peer range and align only the packages it identifies (see "Peer-dep resolution" in `peer-dependencies.md` in the `typescript-dependencies-upgrade` skill); do not infer that MUI X must share the Material UI major.
 3. **Run the official MUI codemods for each major crossed — REQUIRED unless a Phase 2 fast-path checkpoint defined by SKILL.md already passed.** Prefix `npx` with `--yes` (or use `yarn dlx` / `pnpm dlx`) so the npx install prompt doesn't stall the run. These codemods rewrite source only — they are **explicitly permitted** despite Key Principle #9 (they transform source, they do not install dependencies or repair the toolchain). If a codemod binary genuinely cannot run (offline/blocked registry), don't fabricate having run it — apply the per-major fixes manually instead.
 
    **Material UI core (`@mui/codemod`):**
@@ -74,7 +74,7 @@ These are context-dependent refactors — surface them in the plan and fix by ha
 ## Validation
 
 - The standard Phase 3 `typescript_compile_package` call still applies — do not skip it.
-- Invoke the `typescript-runtime-validation` skill in upgrade mode — REQUIRED. MUI is a UI library: theme/styling regressions, removed props, and Grid layout changes often surface only at runtime, not at compile time. Follow the Phase 3 rules in [SKILL.md](./SKILL.md).
+- Invoke the `typescript-runtime-validation` skill in upgrade mode — REQUIRED. MUI is a UI library: theme/styling regressions, removed props, and Grid layout changes often surface only at runtime, not at compile time. Follow the Phase 3 rules in the `typescript-dependencies-upgrade` skill.
 
 ## Telemetry
 

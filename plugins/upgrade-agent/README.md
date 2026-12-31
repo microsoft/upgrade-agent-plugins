@@ -130,7 +130,17 @@ upgrade-agent/
 │   │   │   │   │   │   └── SKILL.md
 │   │   │   │   │   ├── modifying-project-properties/
 │   │   │   │   │   │   └── SKILL.md
-│   │   │   │   │   └── recovering-from-blocked-dependency-resolution/
+│   │   │   │   │   ├── recovering-from-blocked-dependency-resolution/
+│   │   │   │   │   │   └── SKILL.md
+│   │   │   │   │   ├── resolving-dotnet-version-breaking-changes/
+│   │   │   │   │   │   ├── ref/
+│   │   │   │   │   │   │   ├── net10.md
+│   │   │   │   │   │   │   ├── net11.md
+│   │   │   │   │   │   │   └── net9.md
+│   │   │   │   │   │   └── SKILL.md
+│   │   │   │   │   └── resolving-trim-aot-warnings/
+│   │   │   │   │       ├── ref/
+│   │   │   │   │       │   └── polyfills.md
 │   │   │   │   │       └── SKILL.md
 │   │   │   │   ├── data/
 │   │   │   │   │   ├── managing-shared-database-schema/
@@ -157,6 +167,10 @@ upgrade-agent/
 │   │   │   │   │   ├── migrating-to-microsoft-data-sqlclient/
 │   │   │   │   │   │   └── SKILL.md
 │   │   │   │   │   └── upgrading-ef-core-versions/
+│   │   │   │   │       ├── ref/
+│   │   │   │   │       │   ├── efcore-10.md
+│   │   │   │   │       │   ├── efcore-11.md
+│   │   │   │   │       │   └── efcore-9.md
 │   │   │   │   │       └── SKILL.md
 │   │   │   │   ├── desktop/
 │   │   │   │   │   └── winforms/
@@ -423,6 +437,8 @@ upgrade-agent/
 │   │   │       │   └── SKILL.md
 │   │   │       ├── azure-migrate/
 │   │   │       │   └── SKILL.md
+│   │   │       ├── dotnet-aot-compatibility/
+│   │   │       │   └── SKILL.md
 │   │   │       ├── dotnet-arm64-migration/
 │   │   │       │   ├── assessment.md
 │   │   │       │   ├── execution.md
@@ -530,31 +546,41 @@ upgrade-agent/
 │       │   │   ├── migrations/
 │       │   │   │   └── jasmine-karma-to-vitest.md
 │       │   │   └── SKILL.md
+│       │   ├── typescript-build/
+│       │   │   └── SKILL.md
+│       │   ├── typescript-compile/
+│       │   │   └── SKILL.md
 │       │   ├── typescript-compiler-upgrade/
-│       │   │   ├── 4to5.md
-│       │   │   ├── 5to6.md
-│       │   │   ├── 6to7.md
 │       │   │   ├── compiler-upgrade.md
 │       │   │   └── SKILL.md
 │       │   ├── typescript-dependencies-upgrade/
+│       │   │   ├── generate-plan.md
+│       │   │   ├── monorepo.md
+│       │   │   ├── peer-dependencies.md
+│       │   │   ├── repair-validation-failures.md
+│       │   │   └── SKILL.md
+│       │   ├── typescript-dependency-scan/
+│       │   │   └── SKILL.md
+│       │   ├── typescript-framework-guidance/
 │       │   │   ├── react/
 │       │   │   │   ├── 17.md
 │       │   │   │   ├── 18.md
 │       │   │   │   └── 19.md
+│       │   │   ├── 4to5.md
+│       │   │   ├── 5to6.md
+│       │   │   ├── 6to7.md
 │       │   │   ├── angular.md
-│       │   │   ├── generate-plan.md
+│       │   │   ├── diagnostic-migration.md
 │       │   │   ├── i18next.md
 │       │   │   ├── karma-jasmine.md
-│       │   │   ├── monorepo.md
 │       │   │   ├── mui.md
-│       │   │   ├── peer-dependencies.md
 │       │   │   ├── radix.md
 │       │   │   ├── react-hook-form.md
 │       │   │   ├── react.md
-│       │   │   ├── repair-validation-failures.md
 │       │   │   ├── SKILL.md
-│       │   │   ├── tanstack.md
-│       │   │   └── upgrade-packages.md
+│       │   │   └── tanstack.md
+│       │   ├── typescript-install/
+│       │   │   └── SKILL.md
 │       │   └── typescript-runtime-validation/
 │       │       ├── output-contains.md
 │       │       ├── per-project-type.md
@@ -567,6 +593,7 @@ upgrade-agent/
 │       │       └── upgrade-workflow.md
 │       └── upgrade-extension.json
 ├── hooks.json
+├── NOTICE.txt
 └── plugin.json
 ```
 
@@ -607,21 +634,38 @@ For details on how Copilot handles prompts and retention, see the
 
 ### Telemetry
 
-The upgrade tools collect usage telemetry: session and persistent device
-identifiers, product and environment versions, the selected upgrade scenario,
-aggregate workspace metrics, upgrade progress and timing, and diagnostic
-identifiers such as error and analysis rule IDs and exception types.
+The upgrade tools collect usage telemetry:
 
-Telemetry does not include source code or file contents. Diagnostics are reduced
-to identifiers, counts, and exception types rather than message text. When
-collected, repository URL and name telemetry fields are hashed before they are
-sent.
+- Session identifiers, including the IDE session ID when the tools are started
+  from an IDE.
+- Persistent device identifiers, including a one-way hash of a network hardware
+  address.
+- Product, OS, and runtime versions, and whether the tools run in a container.
+- Whether the user is a Microsoft employee.
+- The selected upgrade scenario.
+- Aggregate workspace metrics: file, line, and reference counts, target
+  frameworks, and project GUIDs.
+- Upgrade progress and timing, including commit hashes and line-change
+  counts for commits the agent makes.
+- Names of the product's own skills and documents.
+- Diagnostic identifiers such as error and analysis rule IDs and exception types.
+
+Telemetry does not include source code, file contents, or file paths.
+Diagnostics are reduced to identifiers, counts, and exception types rather than
+message text. Repository URL and name are collected only for Microsoft-internal
+repositories, and are hashed before they are sent.
 
 Telemetry collection is on by default. To opt out, set the environment variable
 `APPMOD_DISABLE_TELEMETRY` to `true` in the environment where you run the plugin.
-See the
-[Microsoft Privacy Statement](https://privacy.microsoft.com/privacystatement)
+See the [Microsoft Privacy Statement](https://privacy.microsoft.com/privacystatement)
 for more information.
+
+### Local data
+
+The upgrade workspace under `.github/upgrades/` is not removed automatically
+when an upgrade completes. Review it, then commit or delete it as you prefer.
+The upgrade tools also write diagnostic logs to a `UA/upgrades` folder under
+your system's temporary directory, and those logs are not removed automatically.
 
 ### Other network activity
 

@@ -38,8 +38,7 @@ coexist in a single compiled output. The choice is between migration approaches:
   that could not be read keeps **Side-by-side**.
 - A project with `.asmx` items and no pages or controllers (with or without `.svc`) keeps
   **Side-by-side**. In its rationale, this sentence replaces the small-app note and the
-  caveat: "ASMX has no in-place path that keeps endpoint addresses, and its endpoints
-  would stop an in-place conversion at the response-format check."
+  caveat: "ASMX has no in-place path that keeps endpoint addresses."
 - Web Projects is one value for the whole solution: recommend In-place rewrite only when
   every web project is services-only; otherwise Side-by-side.
 
@@ -123,8 +122,8 @@ whatever strategy was chosen:
   gives counts and no names for the rest, list `all JSON/XML actions in {file}` instead
   of that file's names, the same scope the rationale showed) and record
   `JSON/XML actions read only by this app's pages: {actions}` in `scenario-instructions.md`,
-  after the `## Upgrade Options` block. Otherwise write nothing; the wire-contract gate
-  runs as normal. Never write it from a pre-written block (CI / headless)
+  after the `## Upgrade Options` block. Otherwise write nothing; every JSON/XML action is
+  then held to its response baseline as normal. Never write it from a pre-written block (CI / headless)
 - Present this connection explicitly when showing options
 
 **Stored as**: `Upgrade Options > Project Structure > Project Approach`

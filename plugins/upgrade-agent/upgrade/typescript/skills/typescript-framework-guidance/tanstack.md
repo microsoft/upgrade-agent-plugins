@@ -24,7 +24,7 @@ never force Query, Table, and Router onto the same version or major.
   suppress the peer error or force-install.
 - TanStack Query v5 requires TypeScript 4.7 or newer. If the compiler is older, make the smallest
   upgrade that reaches 4.7. A multi-major compiler jump follows the structured
-  [compiler upgrade](../typescript-compiler-upgrade/compiler-upgrade.md) flow and stops at the
+  `typescript-compiler-upgrade` skill flow and stops at the
   required floor unless the user also requested a TypeScript upgrade.
 
 ## Pre-upgrade audit
@@ -44,6 +44,12 @@ official migration steps.
 | Table v8 -> v9 | `useReactTable`, `get*RowModel()` table options, `sortingFns`, `filterFns`, `table.getState()` | Follow the official v9 migration: use `useTable`, declare `tableFeatures`, move row models and function registries into features, and update state access. |
 | Table v8 -> v9 | Pinning APIs using `left`/`right`, `columnSizingInfo`, `sortingFn`, underscore-prefixed internals | Apply the documented logical `start`/`end`, resizing, sorting, and public-API replacements. |
 | Router | Direct imports or reads of undocumented/internal router state, `RouterCore`, `RouteMatch`, or `RouterStores` members | Read every changelog entry between the installed and target versions. Router's v1 line has removed exported internals in patch releases; replace them only with the public alternatives named by the changelog. |
+| Router | `deepEqual` or `resolvePath` options-object calls; imports of `isPlainObject` or `isPlainArray` | Migrate internal calls to `deepEqual(a, b, partial?, explicitUndefined?)` (`explicitUndefined` replaces `ignoreUndefined: false`) and `resolvePath(base, to, trailingSlash?, cache?)`. Two-argument `deepEqual` remains compatible; replace the removed object/array helper exports with public application-owned alternatives. |
+| Router/Start | `RawStream` server-function arguments, multiple raw streams, or root imports of `FRAME_TYPE_*`, `MAX_FRAME_PAYLOAD_SIZE`, or `MAX_FRAMED_STREAMS` | The `RawStream` JSON wire shape changed: keep clients and servers on matching Router/Start versions and upgrade affected client/server packages and framework adapters together. Consume sibling streams concurrently, promptly cancel unused streams, or use separate calls for independent backpressure; sequential consumption can buffer unread data without bound. One stream exceeding its unread-byte limit fails alone; cancelling one stream is local, while aborting the call cancels the response and server work. Move frame-protocol imports to `@tanstack/start-client-core/client-rpc`. |
+| Router | `pathParamsAllowedCharacters`, configured origins, or in-place mutation of Link `params`, `search`, or `activeOptions` | Treat `pathParamsAllowedCharacters` as initialization-only and create a new router to change it; ensure configured origins are normalized. Pass a new object to change a Link destination because mutation in place is not re-read. |
+| Router | React/Solid Link base props combined with `activeProps` or `inactiveProps` | Recheck precedence: state props override base props while class/style merging remains, but React `href`, `target`, and `disabled` remain router-controlled. |
+| Router | React/Vue boundary components or `onCatch` callbacks reading `message`/`stack`; Solid loaders that can throw non-`Error` values; Solid SSR `<Await>` without `fallback` | React/Vue boundaries now preserve falsy thrown values at runtime and type boundary errors as `unknown`; narrow before reading members and audit error-rendering and callback assumptions. `ErrorComponentProps<TError>` remains available after narrowing, and route `onError` values are unchanged. Solid SSR wraps non-`Error` loader errors in `Error` with the original value in `cause`; update affected boundary assumptions. Solid `<Await>` without a fallback no longer holds the streamed shell, uses the nearest `<Suspense>` boundary, and renders falsy resolved values; review affected streaming and fallback expectations. |
+| Router | Route lifecycle callbacks below error/not-found boundaries; custom Router/document requests with restrictive `Accept` headers | Structural descendants below error and not-found boundaries are excluded from lifecycle callbacks. Requests accepting neither `text/html` nor `*/*` now receive `406 Not Acceptable` instead of `500`; audit affected callbacks, clients, and status handling. |
 | Router | `tsr.config.*`, `routeTree.gen.ts`, `@tanstack/router-plugin`, `@tanstack/router-cli` | Preserve the configured `routesDirectory` and `generatedRouteTree`; update the plugin/CLI with the adapter and regenerate the route tree after install. Never hand-edit the generated file. |
 | Router | `autoCodeSplitting: true` with an Esbuild-based Router Bundler Plugin setup | Disable automatic code splitting or move to Vite, Rspack/Rsbuild, or Webpack; enabling it with Esbuild is an error. |
 
@@ -80,8 +86,9 @@ Official sources:
      and must not be the final state. Confirm the bundler and TypeScript configuration support
      v9's ESM-only, ES2022 output.
    - **Router:** read the official changelog across the exact installed-to-target range, replace
-     affected exported internals with the documented public API, then run the project's Router
-     plugin or CLI so `routeTree.gen.ts` matches the upgraded packages.
+     affected exported internals with the documented public API, apply each matching conditional
+     audit above, then run the project's Router plugin or CLI so `routeTree.gen.ts` matches the
+     upgraded packages.
    - **tRPC integration:** if `@trpc/react-query` v10 blocks Query v5, do not downgrade Query
      silently or edit around the incompatible types. Ask to include the official tRPC v11
      migration. If approved, upgrade the tRPC package set together, establish its React 18.2 and
@@ -96,6 +103,8 @@ Official sources:
 - **Table v9 build target:** v9 is ESM-only and targets ES2022. A CommonJS-only or older-target
   toolchain may need a separate bundler/runtime modernization; report that explicitly rather than
   rewriting Table APIs while the package cannot load.
+- **Router/Start RawStream version mismatch:** requests passing `RawStream` require matching client
+  and server versions; block deployment until affected Router/Start packages and adapters are coordinated.
 - **Router generated-file churn:** a missing or stale Router plugin/CLI configuration blocks a
   trustworthy upgrade. Restore generation from `tsr.config.*`; never manually patch
   `routeTree.gen.ts`.
@@ -107,6 +116,7 @@ Official sources:
 - Run `typescript_compile_package` and resolve all new TypeScript errors.
 - Run the project's **existing** focused tests for Query hooks/cache behavior, Table sorting/
   filtering/pagination/selection, and Router navigation/loaders/search params as applicable.
+- For affected Router/Start applications, exercise each matching conditional Router audit above at runtime.
 - Do not install Jest, Vitest, ts-jest, or another test framework solely to manufacture validation
   for this dependency upgrade. If the existing test/build/runtime path is unavailable because of
   environment or credentials, record the validation as blocked or inconclusive instead of adding

@@ -39,13 +39,17 @@ fix it, and re-validate** — then report a concise fix summary.
 - **Every `execute` call is bounded, observable, and shell-neutral.** You are frequently
   dispatched *because* a command hung, so you must not reproduce it. Never run a command in
   the background or leave its output uncaptured; treat one that has emitted nothing for
-  several minutes as **stuck, not slow**, and stop it. A child that inherits stdin
+  several minutes as **stuck, not slow**, and stop it (when output goes to a log file, judge by
+  the log: stuck means it stopped growing). A child that inherits stdin
   (`powershell -Command -`, an interactive `cmd.exe`) blocks forever emitting nothing — pass
   the script non-interactively so it cannot happen. Write commands on a single line and do
   not assume a shell: you run in whatever shell the user configured, often Git Bash or WSL,
   where a trailing `` ` `` or `^` continuation or a `%VAR%` reference breaks or silently
   misbehaves. To run a `.ps1`, invoke it explicitly
   (`powershell -NoProfile -ExecutionPolicy Bypass -File <script> -Arg value`).
+- **Logs and processes.** Send build and test output to the log folder you were given, using the
+  log pattern in the stack's build skill; never trim output (`tail`, `Select-Object -Last`). Build with
+  the stack's no-reuse option, and stop only processes you started, by PID, never by name.
 - **Three strikes.** If the same command fails the same way three times, stop and report it
   with the exact command and last output rather than trying a fourth time. Report it as part
   of your normal outcome, **not** as `STATUS: blocked` — that status means a missing
@@ -54,8 +58,8 @@ fix it, and re-validate** — then report a concise fix summary.
 ## Inputs you receive (in the dispatched turn)
 
 The taskId + task folder, the **failing build/test output or a distilled error list**,
-the files already changed, `scenario-instructions.md`, and any relevant skill paths.
-**Rehydrate from disk.**
+the files already changed, `scenario-instructions.md`, the task's log folder, and any relevant
+skill paths. **Rehydrate from disk.**
 
 ## What to do
 

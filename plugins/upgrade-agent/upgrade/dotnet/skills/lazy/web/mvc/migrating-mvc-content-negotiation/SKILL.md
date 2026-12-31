@@ -8,7 +8,10 @@ description: >
   custom MediaTypeFormatter classes, configure content negotiation via IContentNegotiator,
   register XML or JSON formatters, use MediaTypeMapping, or need to migrate from Newtonsoft.Json
   to System.Text.Json. Also triggers for conneg migration, formatter pipeline changes, and
-  406 Not Acceptable behavior configuration.
+  406 Not Acceptable behavior configuration. Also keeps existing JSON/XML response shapes
+  (property names and casing, date and enum formats, XML structure) when MVC or Web API
+  actions returning Json(), JsonResult or ApiController results move to ASP.NET Core. Not
+  for OData endpoints (migrating-webapi-odata).
 metadata:
   traits: .NET|CSharp|VisualBasic|DotNetCore
   discovery: lazy
@@ -27,14 +30,23 @@ consumers of shared serialization libraries.
 
 For ASP.NET Framework-to-Core migrations, changes affecting Framework HTTP
 consumers, or unknown host or consumer applicability, the following rules apply.
-Before any changes, load `migrating-webapi-odata` and apply its wire-contract
-gate, including non-OData endpoints and when this skill is invoked directly.
-Run its cheap applicability check first. Require a recorded scoped PASS or
-evidence-backed NOT APPLICABLE before executing the automatic workflow below.
-If the gate is unavailable or evidence is unknown, STOP.
+Before any changes, check the affected scope for OData (OData or WCF Data Services packages,
+the WCF Data Services framework assembly, `ODataController` or `DataService<T>`, OData routes,
+Atom formatters, custom OData serializers, or `ODataMessageWriter` responses)
+and, when OData is present or unknown, load `migrating-webapi-odata` and apply
+its wire-contract gate to that OData scope, including when this skill is invoked
+directly. Run its cheap applicability check first. Require a recorded scoped PASS
+or evidence-backed NOT APPLICABLE before executing the automatic workflow below
+for that scope. If the gate is unavailable or OData evidence is unknown, STOP.
 On STOP, follow the gate's preservation and in-place replanning instructions
-instead of changing formatters or serialization. An approved preservation task
-is separate from this automatic conversion workflow.
+instead of changing formatters or serialization for that scope. An approved
+preservation task is separate from this automatic conversion workflow.
+
+JSON/XML responses without OData do not take that gate; they are this skill's
+scope. Before changing them, complete the Serialization Naming Inventory and
+response baseline below. Unknown external
+consumers do not block this work; assume they exist, keep the response shape,
+and verify it against the baseline.
 
 For applications already on ASP.NET Core with inventory evidence of no affected
 Framework consumers, skip the Framework-specific gate and migration steps; no
@@ -91,12 +103,19 @@ For a DTO shared by MVC and Web API, capture both endpoint baselines: the same
 `user_name` in Web API, with different omitted members.
 
 Reuse the wire-contract baseline when the gate applies; otherwise capture a
-source HTTP response baseline. Capture unannotated and explicitly named
+source HTTP response baseline (for XML, namespaces, attributes and child order too). Capture unannotated and explicitly named
 properties, nested models, dictionary keys, custom converters/resolvers, and
 per-action overrides. Trace `ContractResolver`, `NamingStrategy`, and attribute
 settings, including whether explicit names and dictionary keys are rewritten.
 If the effective policy or response evidence is unknown, STOP and resolve it;
-do not guess or apply a blanket PascalCase fix.
+do not guess or apply a blanket PascalCase fix. The policy is in source and
+configuration, so trace it there. When the source host cannot run in this
+environment, derive the expected names and types from the traced policy and the
+response models, including value formats the source serializer fixes (dates such as
+MVC 5 `JavaScriptSerializer`'s `/Date(...)/` versus ISO text, enums as numbers or
+names, numbers written as strings), record `Baseline evidence: derived from source (not captured)`,
+which resolves the response evidence for this rule. Do not create probe projects
+only to manufacture a live baseline.
 
 Persist the inventory under `## Wire Compatibility` in the managed task's
 `progress-details.md`, with its path referenced in `task.md`; without managed
@@ -408,10 +427,17 @@ Compare original and migrated JSON bodies through the actual HTTP/MVC formatter
 pipeline, not just standalone serializers or controller return objects. Include
 unannotated and explicitly named properties, nested models, dictionary keys,
 and each custom/per-action policy from the baseline. Assert exact property names
-without case-insensitive comparison or normalization. If contract evidence is
+without case-insensitive comparison or normalization. For XML responses, compare
+element and attribute names, namespaces, and meaningful child order the same way.
+When the baseline was derived from source, compare the migrated responses against
+those derived names, types, structure and value formats. If contract evidence is
 missing or comparison fails, do not claim compatibility or move traffic. Actions in an
-in-place own-pages record (`migrating-webapi-odata`) may differ from the baseline when the
+in-place own-pages record (`JSON/XML actions read only by this app's pages` in
+`scenario-instructions.md`) may differ from the baseline when the
 page script that reads them was updated and checked in the same task; record which.
+Evidence of an outside caller for a listed action (API documentation, contract tests, client
+code, a preservation note) contradicts the record: hold that action to the baseline.
+OData endpoints are never covered by that record.
 
 ## Success Criteria
 

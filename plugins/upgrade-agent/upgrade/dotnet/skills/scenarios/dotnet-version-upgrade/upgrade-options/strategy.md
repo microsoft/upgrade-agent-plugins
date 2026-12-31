@@ -23,9 +23,10 @@ It appears **first** in the confirmation payload, before all other options.
   Only applicable when crossing the .NET Framework → modern .NET boundary,
   where each layer has genuinely different upgrade mechanics.
 
-- **Top-Down** — Upgrade entry-point applications first, temporarily
-  multi-targeting shared libraries so the solution stays buildable throughout.
-  Libraries are consolidated in a second phase after all apps are upgraded.
+- **Top-Down** — Upgrade entry-point applications first. Shared libraries stay
+  on their current target (one is multi-targeted only when it must change while an
+  old-target consumer remains), so the solution stays buildable throughout.
+  Libraries move to the target in a second phase after all apps are upgraded.
 
 ## Default Logic
 
@@ -45,14 +46,13 @@ Evaluate in this order — **first match wins**:
 
 | Condition | → Strategy | Rationale |
 |-----------|-----------|-----------|
-| ≤15 projects + ≤2 high-risk migrations + ≤3-tier depth + no CI-green constraint | **All-at-Once** | Small scope, mechanical TFM bump, incremental approach adds overhead without benefit |
-| Business urgency on specific apps (security, perf, deployment deadline) | **Top-Down** | Get critical apps on new framework first |
-| 15+ projects, or deep graph, or many high-risk migrations | **Top-Down** | Incremental buildability needed at scale |
-| CI must stay green during migration | **Top-Down** | Only incremental strategy that keeps solution buildable |
-| Multiple teams working concurrently in repo | **Top-Down** | Incremental mergeability needed |
+| The user asked for incremental landing: CI must stay green, separate PRs, specific apps first (security, perf, deployment deadline), or several teams working in the repo | **Top-Down** | Each application lands on its own while the rest keeps shipping |
+| Several entry-point applications that build or deploy separately (separate pipelines, solutions or release cadences) | **Top-Down** (recommended; All-at-Once as the alternative) | The upgrade likely has to land app by app |
+| Otherwise | **All-at-Once** | The upgrade lands as one change; task sizing handles its size |
 
-When multiple All-at-Once / Top-Down conditions match, **Top-Down wins** (it's
-the safer default for modern-to-modern when there's any complexity signal).
+Project count, dependency depth and the number of high-risk APIs do not choose the
+strategy: they are the size of the work, which task sizing handles at any scale. The
+strategy only decides whether the result lands as one change or app by app.
 
 > **Why not Bottom-Up for modern-to-modern?** Bottom-Up's core value is between-tier
 > validation: after upgrading Tier 1, verify Tier 2+ still builds on the old
@@ -63,10 +63,9 @@ the safer default for modern-to-modern when there's any complexity signal).
 
 ### Ambiguous signals
 
-If signals don't clearly match a single row (e.g., 14 projects with moderate
-complexity), default to **All-at-Once** for ≤15 projects or **Top-Down** for
-16+ projects. Present both as alternatives in the values table so the user
-can override.
+If it is unclear whether the result must land incrementally, select **All-at-Once**
+and present **Top-Down** as the alternative in the values table so the user can
+override.
 
 ## Strategy Interaction
 

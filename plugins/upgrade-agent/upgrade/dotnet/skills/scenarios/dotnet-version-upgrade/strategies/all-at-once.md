@@ -17,18 +17,13 @@ Upgrade all projects simultaneously in a single atomic operation.
 ## 1. When to Use
 
 **Ideal when:**
-- All projects target `net6.0` or later
-- Up to ~15 projects (can stretch to ~20 for low-complexity solutions)
-- Assessment shows ≤ 2 high-risk package migrations (e.g., OData, Newtonsoft→STJ, LINQ-to-SQL→EF Core)
-- Dependency graph is ≤ 3 tiers deep
-- Team can tolerate a temporarily broken solution (no CI-green constraint)
+- All projects target `net6.0` or later, at any solution size — task sizing handles large upgrades
+- The upgrade can land as one change (no CI-green constraint)
 - Straightforward upgrade: TFM bumps, package version bumps, behavioral code fixes
 
 **Not recommended when:**
 - Any project targets .NET Framework (`net4x`) — use Bottom-Up instead
-- 15+ projects with deep dependency chains — consider Top-Down for incremental buildability
-- CI must stay green during migration — use Top-Down
-- Multiple teams actively working in the repo — use Top-Down for incremental mergeability
+- The upgrade has to land app by app (CI must stay green, separate PRs, several teams) — use Top-Down
 
 ---
 
@@ -76,10 +71,9 @@ plan.md should be a lightweight task list — not a duplicate of assessment.md.
 3. **Upgrade all projects** (the core task)
    - Update TFMs, bump packages, fix code issues across all projects
    - Covers all project types in one pass (all-at-once = no phasing)
-   - For ≤ 5 projects or very straightforward upgrades: single task
-   - For 5-30 projects with distinct work areas: may split by concern
-     (TFM updates → package updates → code fixes)
-   - Breakdown hints may fire at execution time for detected technologies
+   - One task regardless of project count; the executor sizes it at execution time
+   - Never plan it as TFM updates → package updates → code fixes: those steps do not
+     build on their own and are not coherent PRs
 
    *(If side-by-side web migration: scaffold + migrate tasks insert here.)*
 
@@ -91,9 +85,9 @@ plan.md should be a lightweight task list — not a duplicate of assessment.md.
 - Web projects using side-by-side approach are excluded from SDK conversion
   (they stay old-style throughout migration)
 
-During execution, tasks may be broken into subtasks
-(e.g., per-project) based on complexity. This plan structure defines the
-**planning** granularity, not a ceiling on execution-time breakdown.
+During execution, each task is sized with the generic **Task sizing** rule and split only
+on its evidence. This plan structure defines the **planning** granularity, not a ceiling on
+execution-time breakdown.
 
 ---
 
